@@ -16,6 +16,8 @@ const provider = (homes: Home[], extra: { total?: number; record?: ListingProvid
 });
 const make = (homes: Home[], extra = {}, s: Services = services()) => new HomeService(provider(homes, extra), s, store);
 const sj = { city: 'San Jose', state: 'CA', listing_type: 'sale' as const };
+const at = (precision: 'address' | 'area') =>
+  services({ geocoder: { locate: async (a) => ({ lat: 37.4, lng: -122.1, matched: a, city: 'Palo Alto', state: 'CA', zip: '94301', precision }) } });
 const light: Criterion = { label: 'Natural light', kind: 'unverifiable', importance: 'nice', question: 'Which way does it face?' };
 
 describe('search', () => {
@@ -38,6 +40,17 @@ describe('search', () => {
     expect(two.data.search_id).toBe(one.data.search_id);
     expect(two.text).toContain('showing 6 to 10');
     expect(one.text).toContain('12 of 900 homes');
+  });
+  it('says so when a place returns nothing', async () => {
+    expect((await make([]).search({ ...sj, criteria: [] })).text).toContain('Check the spelling');
+  });
+  it('can show any home it can page to, and still knows the full count', async () => {
+    const s = make(Array.from({ length: 300 }, (_, i) => home({ id: `h${i}`, price: i + 1 })));
+    const last = await s.search({ ...sj, criteria: [], offset: 190, limit: 10 });
+    const search_id = last.data.search_id as string;
+    const id = (last.data.homes as { home: Home }[]).at(-1)!.home.id;
+    expect(await s.show({ search_id, home_ids: [id] })).toMatchObject({ data: { total_matches: 300 } });
+    await expect(s.search({ ...sj, criteria: [], offset: 191 })).rejects.toThrow();
   });
   it('gives different searches different ids', async () => {
     const s = make([home()]);
@@ -72,7 +85,7 @@ describe('details', () => {
 describe('check any address', () => {
   const address = '9 Elm St, Palo Alto, CA';
   it('says availability is not confirmed, and credits the user for their facts', async () => {
-    const r = await make([]).check({ address, criteria: [maxPrice(900), light], known_facts: { price: 800 } });
+    const r = await make([], {}, at('address')).check({ address, criteria: [maxPrice(900), light], known_facts: { price: 800 } });
     expect(r.text).toContain('Availability is not confirmed');
     expect(r.data).toMatchObject({ availability_confirmed: false, sample: false });
     expect((r.data.checks as object[])[0]).toMatchObject({ status: 'met', source: 'Provided by the user' });
@@ -84,7 +97,10 @@ describe('check any address', () => {
   });
   it('still works when the record lookup fails', async () => {
     const record = async () => { throw new Error('budget'); };
-    expect((await make([], { record }).check({ address, criteria: [light] })).text).toContain(address);
+    expect((await make([], { record }, at('address')).check({ address, criteria: [light] })).text).toContain(address);
+  });
+  it('refuses to judge a city or street as if it were a home', async () => {
+    await expect(make([], {}, at('area')).check({ address, criteria: [light] })).rejects.toThrow('full street address');
   });
   it('explains an address it cannot find, and an outage', async () => {
     const none = services({ geocoder: { locate: async () => null } });

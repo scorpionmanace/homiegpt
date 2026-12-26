@@ -19,7 +19,12 @@ const makeServer = () => createServer(service, html);
 
 // stdout belongs to the protocol in stdio mode, so all logging goes to stderr.
 if (http) {
-  const { port } = await startHttp(makeServer, readNumber(process.env, 'PORT', 8787));
+  const { port, close } = await startHttp(makeServer, readNumber(process.env, 'PORT', 8787)).catch((error: Error) => {
+    console.error(`Couldn't start: ${error.message}`);
+    process.exit(1);
+  });
+  // Containers stop with SIGTERM, which Node ignores when it is the first process.
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => void close().then(() => process.exit(0)));
   console.error(`homiegpt (${mode} data) is listening on http://localhost:${port}/mcp`);
 } else {
   serveStdio(makeServer);

@@ -92,7 +92,9 @@ describe.each(Object.entries(connectors))('over %s', (_name, connect) => {
   it('returns advice, not a crash, for bad requests', async () => {
     expect(await call('show_homes', { search_id: 'nope' })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('search_homes again') }] });
     expect((await call('search_homes', { city: 'Boise', state: 'ID', listing_type: 'sale', criteria: [] })).content[0]!.text).toContain('San Jose');
-    expect((await call('check_home', { address: '1 Real Street, Boise, ID', criteria })).content[0]!.text).toContain('sample addresses');
+    for (const address of ['1 Real Street, Boise, ID', '99999 Nowhere Blvd, San Jose, CA']) {
+      expect((await call('check_home', { address, criteria })).content[0]!.text).toContain('sample addresses');
+    }
     const invalid = await call('search_homes', { zip: '95100', listing_type: 'sale', criteria: [{ label: 'x', kind: 'commute', importance: 'must' }] });
     expect(invalid.isError).toBe(true);
     expect(invalid.content[0]!.text).toContain('needs to_address');
@@ -108,6 +110,16 @@ describe('http routes', () => {
     const r = await fetch(`${url}/mcp`, { method: 'OPTIONS' });
     expect(r.status).toBe(204);
     expect(r.headers.get('access-control-allow-origin')).toBe('*');
+  });
+  it('stops reading an endless upload', async () => {
+    let sent = 0;
+    const body = new ReadableStream({ pull: (c) => { sent += 50_000; if (sent > 50_000_000) c.close(); else c.enqueue(new Uint8Array(50_000)); } });
+    const status = await fetch(`${url}/mcp`, { method: 'POST', body, duplex: 'half' } as RequestInit).then((r) => r.status, () => 'closed');
+    expect([413, 'closed']).toContain(status);
+    expect(sent).toBeLessThan(20_000_000);
+  });
+  it('reports a port that is taken', async () => {
+    await expect(startHttp(() => createServer({} as HomeService, ''), http.port)).rejects.toThrow('EADDRINUSE');
   });
   it('refuses oversized requests and plain GETs', async () => {
     expect((await fetch(`${url}/mcp`, { method: 'POST', body: 'x'.repeat(100_001) })).status).toBe(413);
