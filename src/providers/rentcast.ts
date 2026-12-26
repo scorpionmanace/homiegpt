@@ -68,6 +68,13 @@ export function toHome(r: RentCastRecord, type: ListingType | null): Home {
   };
 }
 
+/** RentCast matches city names case-sensitively. Leave mixed case, such as McKinney, alone. */
+export function cityName(city: string): string {
+  const name = city.trim();
+  if (name !== name.toLowerCase() && name !== name.toUpperCase()) return name;
+  return name.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase());
+}
+
 const hasLocation = (r: RentCastRecord) => Number.isFinite(r.latitude) && Number.isFinite(r.longitude);
 
 export interface RentCastOptions {
@@ -90,22 +97,25 @@ export class RentCastProvider implements ListingProvider {
   }
 
   load(area: Area, type: ListingType): Promise<AreaListings> {
-    const key = `area:${type}:${(area.zip ?? `${area.city}|${area.state}`).toLowerCase()}`;
+    const city = cityName(area.city ?? '');
+    const state = area.state?.trim().toUpperCase() ?? '';
+    const key = `area:${type}:${area.zip ?? `${city}|${state}`}`;
     return this.once(key, 24 * HOUR, async () => {
       const params = new URLSearchParams({ status: 'Active', limit: String(PAGE), includeTotalCount: 'true' });
       if (area.zip) params.set('zipCode', area.zip);
       else {
-        params.set('city', area.city!);
-        params.set('state', area.state!);
+        params.set('city', city);
+        params.set('state', state);
       }
       const path = type === 'sale' ? '/listings/sale' : '/listings/rental/long-term';
       const response = await this.request(`${path}?${params}`);
       const records = response.status === 404 ? [] : ((await response.json()) as RentCastRecord[]);
-      const homes = records.filter(hasLocation).map((r) => toHome(r, type));
-      const total = Number(response.headers.get('x-total-count'));
+      const homes = records.filter((r) => hasLocation(r) && r.propertyType !== 'Land').map((r) => toHome(r, type));
+      // Below a full page we have everything, whatever we filtered out.
+      const total = records.length < PAGE ? homes.length : Number(response.headers.get('x-total-count') ?? 0);
       return {
         homes,
-        total_available: Math.max(Number.isFinite(total) ? total : 0, homes.length),
+        total_available: Math.max(total, homes.length),
         fetched_at: this.now().toISOString(),
         sample: false,
         source: SOURCE,
@@ -115,7 +125,11 @@ export class RentCastProvider implements ListingProvider {
 
   async record(address: string): Promise<Home | null> {
     const found = await this.once(`record:${address.toLowerCase()}`, 30 * 24 * HOUR, async () => {
-      const response = await this.request(`/properties?${new URLSearchParams({ address, limit: '1' })}`);
+      const response = await this.request(
+        `/properties?${new URLSearchParams({ address, limit: '1' })}`,
+        // Single addresses may use a third of the budget, so they can't starve searches.
+        Math.floor(this.options.monthlyLimit / 3),
+      );
       const records = response.status === 404 ? [] : ((await response.json()) as RentCastRecord[]);
       const first = records.find(hasLocation);
       return { home: first ? toHome(first, null) : null };
@@ -138,8 +152,8 @@ export class RentCastProvider implements ListingProvider {
     return job;
   }
 
-  private async request(path: string): Promise<Response> {
-    await this.spend();
+  private async request(path: string, limit = this.options.monthlyLimit): Promise<Response> {
+    await this.spend(limit);
     const response = await this.fetch(BASE + path, {
       headers: { 'X-Api-Key': this.options.apiKey, Accept: 'application/json' },
       signal: AbortSignal.timeout(15_000),
@@ -153,11 +167,11 @@ export class RentCastProvider implements ListingProvider {
   }
 
   /** Counts the request before sending it, one caller at a time, so the limit can't be overrun. */
-  private spend(): Promise<void> {
+  private spend(limit: number): Promise<void> {
     const next = this.budgetLock.then(async () => {
       const key = `budget:${this.now().toISOString().slice(0, 7)}`;
       const used = (await this.options.store.get<number>(key)) ?? 0;
-      if (used >= this.options.monthlyLimit) {
+      if (used >= limit) {
         throw new UserFacingError(
           "This server has used its listing requests for the month, so it can't load a new area. Areas loaded in the last 24 hours still work.",
         );

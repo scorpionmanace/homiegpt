@@ -18,15 +18,17 @@ export function readNumber(env: Env, name: string, fallback: number): number {
 
 /** Live data when a RentCast key is set, sample data otherwise. Never a mix. */
 export function createService(env: Env): { service: HomeService; mode: 'live' | 'sample' } {
-  const store = new FileStore(env.HOMIEGPT_DATA_DIR || join(homedir(), '.homiegpt'));
+  const dir = env.HOMIEGPT_DATA_DIR || join(homedir(), '.homiegpt');
+  const searches = new FileStore(join(dir, 'searches'));
   const apiKey = env.RENTCAST_API_KEY;
-  if (!apiKey) return { service: new HomeService(new SampleListings(), sampleServices(), store), mode: 'sample' };
+  if (!apiKey) return { service: new HomeService(new SampleListings(), sampleServices(), searches), mode: 'sample' };
+  const store = new FileStore(dir);
   const listings = new RentCastProvider({ apiKey, store, monthlyLimit: readNumber(env, 'RENTCAST_MONTHLY_LIMIT', 45) });
   const services = {
     geocoder: new OpenGeocoder(store),
     places: new OverpassPlaces(store),
-    routing: new OsrmRouting(),
+    routing: new OsrmRouting(store),
     flood: new FemaFlood(store),
   };
-  return { service: new HomeService(listings, services, store), mode: 'live' };
+  return { service: new HomeService(listings, services, searches), mode: 'live' };
 }

@@ -21,7 +21,12 @@ const makeServer = () => createServer(service, html);
 if (http) {
   // The preview page only offers sample searches, so live servers don't show it.
   const preview = mode === 'sample' ? await readFile(new URL('../demo/index.html', import.meta.url), 'utf8').catch(() => undefined) : undefined;
-  const { port } = await startHttp(makeServer, readNumber(process.env, 'PORT', 8787), preview);
+  const { port, close } = await startHttp(makeServer, readNumber(process.env, 'PORT', 8787), preview).catch((error: Error) => {
+    console.error(`Couldn't start: ${error.message}`);
+    process.exit(1);
+  });
+  // Containers stop with SIGTERM, which Node ignores when it is the first process.
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => void close().then(() => process.exit(0)));
   console.error(`homiegpt (${mode} data) is listening on http://localhost:${port}/mcp`);
 } else {
   serveStdio(makeServer);

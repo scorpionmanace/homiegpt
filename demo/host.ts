@@ -2,7 +2,6 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/app-bridge';
 
 const $ = (id: string) => document.getElementById(id)!;
-const server = new URLSearchParams(location.search).get('server') ?? `${location.origin}/mcp`;
 
 const common = [
   { label: 'Near groceries', kind: 'near_place', category: 'supermarket', max_miles: 0.8, importance: 'nice' },
@@ -56,7 +55,7 @@ async function run(name: string) {
     return {};
   };
   next.onopenlink = async ({ url }) => {
-    window.open(url, '_blank', 'noopener');
+    if (/^https?:/.test(url)) window.open(url, '_blank', 'noopener');
     return {};
   };
   next.addEventListener('sizechange', ({ height }) => {
@@ -71,7 +70,7 @@ async function run(name: string) {
   iframe.srcdoc = html;
 }
 
-await client.connect(new StreamableHTTPClientTransport(new URL(server)));
+await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', location.origin)));
 for (const name of Object.keys(prompts)) {
   const button = document.createElement('button');
   button.textContent = name;
