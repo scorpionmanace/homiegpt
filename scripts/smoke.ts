@@ -16,7 +16,7 @@ const steps: [string, () => Promise<unknown>][] = [
   ['Geocoder, street address', () => new OpenGeocoder(store).locate('200 E Santa Clara St, San Jose, CA')],
   ['Geocoder, city', () => new OpenGeocoder(store).locate('Palo Alto, CA')],
   ['Places', async () => (await new OverpassPlaces(store).find('supermarket', boxAround([sanJose], 1))).slice(0, 3)],
-  ['Commute minutes', () => new OsrmRouting().driveMinutes([sanJose], { lat: 37.4443, lng: -122.1598 })],
+  ['Commute minutes', () => new OsrmRouting(store).driveMinutes([sanJose], { lat: 37.4443, lng: -122.1598 })],
   ['Flood zone', () => new FemaFlood(store).zone(sanJose)],
 ];
 const apiKey = process.env.RENTCAST_API_KEY;

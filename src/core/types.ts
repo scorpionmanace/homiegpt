@@ -21,7 +21,6 @@ export const PROPERTY_TYPES = [
   'Manufactured',
   'Multi-Family',
   'Apartment',
-  'Land',
 ] as const;
 
 export const FEATURES = ['garage', 'pool', 'fireplace', 'cooling'] as const;
@@ -119,6 +118,8 @@ export interface Check {
   status: CheckStatus;
   evidence: string;
   source: string;
+  /** What to ask the agent, for a need the data can't answer. */
+  question?: string;
 }
 
 export interface Place extends Point {
@@ -132,8 +133,17 @@ export interface BoundingBox {
   east: number;
 }
 
+export interface Located extends Point {
+  matched: string;
+  city: string;
+  state: string;
+  zip: string;
+  /** 'area' is a city, ZIP or street: fine as a commute destination, but not a home. */
+  precision: 'address' | 'area';
+}
+
 export interface Geocoder {
-  locate(address: string): Promise<(Point & { matched: string; city: string; state: string; zip: string }) | null>;
+  locate(address: string): Promise<Located | null>;
 }
 export interface PlacesService {
   readonly source: string;

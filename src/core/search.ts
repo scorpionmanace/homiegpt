@@ -1,8 +1,8 @@
-import { evaluate, isCheap } from './criteria.js';
+import { evaluate } from './criteria.js';
 import type { Check, Criterion, EvaluatedHome, Home, Services } from './types.js';
 
-/** Network-backed checks run on at most this many homes per search. */
-export const DEEP_CHECK_LIMIT = 50;
+/** Flood zones need one request per home, so they run on at most this many. */
+export const FLOOD_CHECK_LIMIT = 50;
 
 export interface Exclusion {
   label: string;
@@ -35,16 +35,23 @@ export function compareHomes(a: EvaluatedHome, b: EvaluatedHome): number {
   );
 }
 
-function exclusionsFrom(evaluated: EvaluatedHome[], criteria: Criterion[]): Exclusion[] {
+/** Cheapest first. Homes that miss a must-have drop out before the next stage costs anything. */
+const STAGES: Criterion['kind'][][] = [['listing_field', 'feature', 'unverifiable'], ['near_place'], ['commute'], ['flood_zone']];
+
+interface Candidate {
+  home: Home;
+  /** By position in the criteria list. Stages a home never reached stay empty. */
+  checks: (Check | undefined)[];
+}
+const settle = ({ home, checks }: Candidate): EvaluatedHome => ({ home, checks: checks.filter((c) => c !== undefined) });
+
+function exclusionsFrom(excluded: Candidate[], criteria: Criterion[]): Exclusion[] {
+  const misses = (c: Candidate) => c.checks.filter((k) => k?.importance === 'must' && k.status === 'missed').length;
   return criteria
-    .filter((c) => c.importance === 'must')
-    .map((c) => {
-      const missing = evaluated.filter((e) => e.checks.some((k) => k.label === c.label && k.status === 'missed'));
-      return {
-        label: c.label,
-        missed_by: missing.length,
-        only_reason_for: missing.filter((e) => count(e.checks, 'must', 'missed') === 1).length,
-      };
+    .flatMap((criterion, i) => {
+      if (criterion.importance !== 'must') return [];
+      const missing = excluded.filter((c) => c.checks[i]?.status === 'missed');
+      return [{ label: criterion.label, missed_by: missing.length, only_reason_for: missing.filter((c) => misses(c) === 1).length }];
     })
     .filter((x) => x.missed_by > 0)
     .sort((a, b) => b.only_reason_for - a.only_reason_for || b.missed_by - a.missed_by);
@@ -52,26 +59,37 @@ function exclusionsFrom(evaluated: EvaluatedHome[], criteria: Criterion[]): Excl
 
 export async function rankHomes(homes: Home[], criteria: Criterion[], services: Services): Promise<RankedResult> {
   const notes: string[] = [];
-  const cheap = criteria.filter(isCheap);
-  const deep = criteria.filter((c) => !isCheap(c));
+  const excluded: Candidate[] = [];
+  let alive: Candidate[] = homes.map((home) => ({ home, checks: criteria.map(() => undefined) }));
 
-  const firstPass = await evaluate(homes, cheap, services);
-  const excludedEarly = firstPass.filter(missesAMust);
-  let survivors = firstPass.filter((e) => !missesAMust(e)).sort(compareHomes);
+  for (const kinds of STAGES) {
+    const columns = criteria.flatMap((c, i) => (kinds.includes(c.kind) ? [i] : []));
+    if (columns.length === 0 || alive.length === 0) continue;
+    alive.sort((a, b) => compareHomes(settle(a), settle(b)));
 
-  if (deep.length > 0 && survivors.length > DEEP_CHECK_LIMIT) {
-    notes.push(
-      `Checked places, commute and flood risk for the best ${DEEP_CHECK_LIMIT} of ${survivors.length} homes that passed the listing facts. Narrow the search to cover the rest.`,
-    );
-    survivors = survivors.slice(0, DEEP_CHECK_LIMIT);
+    const isFlood = kinds[0] === 'flood_zone';
+    const checked = isFlood ? alive.slice(0, FLOOD_CHECK_LIMIT) : alive;
+    const results = await evaluate(checked.map((c) => c.home), columns.map((i) => criteria[i]!), services);
+    results.forEach((r, row) => columns.forEach((i, col) => (checked[row]!.checks[i] = r.checks[col])));
+
+    // Homes past the limit stay in the results, marked as not checked.
+    for (const c of alive.slice(checked.length)) {
+      for (const i of columns) {
+        const { label, importance } = criteria[i]!;
+        c.checks[i] = { label, importance, status: 'unknown', evidence: `Not checked: only the best ${FLOOD_CHECK_LIMIT} homes were`, source: services.flood.source };
+      }
+    }
+    if (checked.length < alive.length) {
+      notes.push(`Checked flood risk for the best ${FLOOD_CHECK_LIMIT} of ${alive.length} homes. Narrow the search to cover the rest.`);
+    }
+    excluded.push(...alive.filter((c) => missesAMust(settle(c))));
+    alive = alive.filter((c) => !missesAMust(settle(c)));
   }
 
-  const evaluated = await evaluate(survivors.map((s) => s.home), criteria, services);
-  const ranked = evaluated.filter((e) => !missesAMust(e)).sort(compareHomes);
   return {
-    ranked,
+    ranked: alive.map(settle).sort(compareHomes),
     considered: homes.length,
-    exclusions: exclusionsFrom([...excludedEarly, ...evaluated.filter(missesAMust)], criteria),
+    exclusions: exclusionsFrom(excluded, criteria),
     notes,
   };
 }

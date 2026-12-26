@@ -24,11 +24,11 @@ describe('geo', () => {
 });
 
 describe('fair housing', () => {
-  it.each(['mostly white neighborhood', 'near Asian families', 'no kids around', 'good demographics', 'people like me', 'ethnic makeup', 'avoid immigrants', 'Christian community'])(
+  it.each(['mostly white neighborhood', 'near Asian families', 'no kids around', 'good demographics', 'people like me', 'ethnic makeup', 'avoid immigrants', 'Christian community', 'no Asians', 'mostly whites'])(
     'refuses "%s"',
     (t) => expect(asksAboutResidents(t)).toBe(true),
   );
-  it.each(['white kitchen', 'black cabinets', 'room for my kids', 'near a mosque', 'Indian grocery store nearby', 'quiet area', 'big family room', 'Asian supermarket'])(
+  it.each(['white kitchen', 'black cabinets', 'room for my kids', 'near a mosque', 'Indian grocery store nearby', 'quiet area', 'big family room', 'Asian supermarket', 'no white walls', 'no black appliances', 'only white cabinets', 'avoid Indian Creek Road', "no children's stairs"])(
     'allows "%s"',
     (t) => expect(asksAboutResidents(t)).toBe(false),
   );
@@ -57,7 +57,7 @@ describe('text', () => {
     expect(exclusionText([{ label: 'A', missed_by: 5, only_reason_for: 0 }])).toContain('No single change');
   });
   it('turns unknowns into questions', () => {
-    const qs = questionsFor([check({ evidence: 'Not in the data. Ask: Which way does it face?' }), check({ label: 'HOA' }), check({ status: 'met' })]);
+    const qs = questionsFor([check({ question: 'Which way does it face?' }), check({ label: 'HOA' }), check({ status: 'met' })]);
     expect(qs).toEqual(['Which way does it face?', 'Can you confirm this: HOA?']);
   });
 });

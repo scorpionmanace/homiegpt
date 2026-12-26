@@ -1,4 +1,4 @@
-import type { BoundingBox, FloodService, Geocoder, Place, PlaceCategory, PlacesService, Point, RoutingService } from '../core/types.js';
+import type { BoundingBox, FloodService, Geocoder, Located, Place, PlaceCategory, PlacesService, Point, RoutingService } from '../core/types.js';
 import { HOUR, type FileStore } from './store.js';
 
 type Fetch = typeof fetch;
@@ -27,7 +27,7 @@ interface NominatimResult {
   lat: string;
   lon: string;
   display_name: string;
-  address?: { city?: string; town?: string; village?: string; 'ISO3166-2-lvl4'?: string; postcode?: string };
+  address?: { house_number?: string; city?: string; town?: string; village?: string; 'ISO3166-2-lvl4'?: string; postcode?: string };
 }
 
 /** Street addresses come from the US Census Bureau. Cities and landmarks fall back to OpenStreetMap. */
@@ -37,24 +37,33 @@ export class OpenGeocoder implements Geocoder {
     private readonly doFetch: Fetch = fetch,
   ) {}
 
-  async locate(address: string): ReturnType<Geocoder['locate']> {
-    const key = `geocode:${address.trim().toLowerCase()}`;
-    const cached = await this.store.get<{ hit: Awaited<ReturnType<Geocoder['locate']>> }>(key, 90 * 24 * HOUR);
+  async locate(address: string): Promise<Located | null> {
+    const key = `geocode:v2:${address.trim().toLowerCase()}`;
+    const cached = await this.store.get<{ hit: Located | null }>(key, 90 * 24 * HOUR);
     if (cached) return cached.hit;
-    const hit = (await this.census(address).catch(() => null)) ?? (await this.nominatim(address));
+    let censusDown = false;
+    const census = await this.census(address).catch(() => {
+      censusDown = true;
+      return null;
+    });
+    const hit = census ?? (await this.nominatim(address));
+    // During an outage "not found" means nothing, so don't say it and don't remember it.
+    if (!hit && censusDown) throw new Error('The Census geocoder is unavailable');
     await this.store.set(key, { hit });
     return hit;
   }
 
-  private async census(address: string) {
+  private async census(address: string): Promise<Located | null> {
     if (!/\d/.test(address)) return null;
     const query = new URLSearchParams({ address, benchmark: 'Public_AR_Current', format: 'json' });
     const data = await getJson<CensusResponse>(this.doFetch, `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?${query}`);
     const m = data.result.addressMatches[0];
-    return m ? { lat: m.coordinates.y, lng: m.coordinates.x, matched: m.matchedAddress, ...m.addressComponents } : null;
+    if (!m) return null;
+    const { city, state, zip } = m.addressComponents;
+    return { lat: m.coordinates.y, lng: m.coordinates.x, matched: m.matchedAddress, city, state, zip, precision: 'address' };
   }
 
-  private async nominatim(address: string) {
+  private async nominatim(address: string): Promise<Located | null> {
     const query = new URLSearchParams({ q: address, format: 'jsonv2', countrycodes: 'us', limit: '1', addressdetails: '1' });
     const [r] = await getJson<NominatimResult[]>(this.doFetch, `https://nominatim.openstreetmap.org/search?${query}`);
     if (!r) return null;
@@ -66,6 +75,7 @@ export class OpenGeocoder implements Geocoder {
       city: a.city ?? a.town ?? a.village ?? '',
       state: a['ISO3166-2-lvl4']?.replace('US-', '') ?? '',
       zip: a.postcode ?? '',
+      precision: a.house_number ? 'address' : 'area',
     };
   }
 }
@@ -83,6 +93,7 @@ const OSM_FILTERS: Record<PlaceCategory, string> = {
 
 interface OverpassResponse {
   elements: { lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: { name?: string } }[];
+  remark?: string;
 }
 
 export class OverpassPlaces implements PlacesService {
@@ -108,6 +119,8 @@ export class OverpassPlaces implements PlacesService {
       { method: 'POST', body: new URLSearchParams({ data: query }) },
       25_000,
     );
+    // Overpass reports a timeout with status 200, an empty list and a remark.
+    if (data.remark) throw new Error(`Overpass: ${data.remark}`);
     const places = data.elements.flatMap((e): Place[] => {
       const lat = e.lat ?? e.center?.lat;
       const lng = e.lon ?? e.center?.lon;
@@ -118,21 +131,37 @@ export class OverpassPlaces implements PlacesService {
   }
 }
 
+/** The public OSRM server accepts at most 100 points a request, including the destination. */
+const OSRM_BATCH = 90;
+
 export class OsrmRouting implements RoutingService {
   readonly source = 'OSRM routing on OpenStreetMap';
   constructor(
+    private readonly store: FileStore,
     private readonly doFetch: Fetch = fetch,
     private readonly url = 'https://router.project-osrm.org',
   ) {}
 
   async driveMinutes(origins: Point[], destination: Point): Promise<(number | null)[]> {
-    const coordinates = [...origins, destination].map((p) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`).join(';');
-    const sources = origins.map((_, i) => i).join(';');
-    const data = await getJson<{ durations: (number | null)[][] }>(
-      this.doFetch,
-      `${this.url}/table/v1/driving/${coordinates}?sources=${sources}&destinations=${origins.length}&annotations=duration`,
-    );
-    return data.durations.map(([seconds]) => (seconds == null ? null : seconds / 60));
+    const at = (p: Point) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`;
+    const key = `routes:${at(destination)}`;
+    // Refining a search asks for the same homes again, so remember each one.
+    const known = (await this.store.get<Record<string, number | null>>(key, 30 * 24 * HOUR)) ?? {};
+    const missing = [...new Set(origins.map(at))].filter((o) => !(o in known));
+    for (let i = 0; i < missing.length; i += OSRM_BATCH) {
+      const batch = missing.slice(i, i + OSRM_BATCH);
+      const sources = batch.map((_, n) => n).join(';');
+      const data = await getJson<{ durations: (number | null)[][] }>(
+        this.doFetch,
+        `${this.url}/table/v1/driving/${[...batch, at(destination)].join(';')}?sources=${sources}&destinations=${batch.length}&annotations=duration`,
+      );
+      batch.forEach((o, n) => {
+        const seconds = data.durations[n]?.[0];
+        known[o] = seconds == null ? null : seconds / 60;
+      });
+    }
+    if (missing.length > 0) await this.store.set(key, known);
+    return origins.map((o) => known[at(o)]!);
   }
 }
 

@@ -75,7 +75,7 @@ function Card({ entry, sample, picked, canPick, onPick, app }: { entry: Evaluate
           <input type="checkbox" checked={picked} disabled={!canPick} onChange={onPick} />
           Compare
         </label>
-        {!sample && (
+        {!sample && app.getHostCapabilities()?.openLinks && (
           <span className="links">
             <button className="link" onClick={() => void app.openLink({ url: streetView(home) })}>
               Street View

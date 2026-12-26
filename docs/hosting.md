@@ -30,6 +30,8 @@ cloudflared tunnel --url http://localhost:8787   # in a second terminal
 
 In ChatGPT on the web: Plugins → Add → Add custom MCP server. Use the printed address plus `/mcp`, and set Authentication to none. The address changes each time the tunnel starts, so use a real host for anyone else.
 
+`gemini-extension.json` works from a built checkout: run `npm run build`, then `gemini extensions link .`. Installing straight from GitHub won't work, because the build output isn't committed.
+
 ## Configuration
 
 | Variable | Default | Purpose |

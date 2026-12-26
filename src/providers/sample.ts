@@ -112,7 +112,7 @@ export function sampleServices(): Services {
         const hit = LANDMARKS.find((l) => l.match.test(address));
         if (!hit) return null;
         const { match: _, ...place } = hit;
-        return place;
+        return { ...place, precision: 'area' };
       },
     },
     places: { source: SOURCE, find: async (category) => placesFor(category) },

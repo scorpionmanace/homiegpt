@@ -20,7 +20,7 @@ export const searchInput = z.object({
   listing_type: z.enum(LISTING_TYPES).describe('sale or rent'),
   criteria,
   limit: z.number().int().min(1).max(10).default(5).describe('Homes to return'),
-  offset: z.number().int().min(0).default(0).describe('Skip this many homes, to see more results'),
+  offset: z.number().int().min(0).max(190).default(0).describe('Skip this many homes, to see more results'),
 });
 export const showInput = z.object({
   search_id: z.string().describe('From search_homes'),
@@ -49,8 +49,13 @@ export const checkInput = z.object({
     .describe('Facts the user gave or pasted. Do not guess'),
 });
 
-interface SavedSearch extends RankedResult {
+/** Enough for every page a search can return, without storing a whole city per search. */
+const SAVED_HOMES = 200;
+const SEARCH_LIFETIME = 7 * 24 * HOUR;
+
+interface SavedSearch extends Pick<RankedResult, 'ranked' | 'notes'> {
   id: string;
+  total_matches: number;
   title: string;
   sample: boolean;
 }
@@ -66,8 +71,11 @@ export class HomeService {
   constructor(
     private readonly listings: ListingProvider,
     private readonly services: Services,
-    private readonly store: FileStore,
+    /** Holds searches only: old entries are deleted. */
+    private readonly searches: FileStore,
   ) {}
+
+  private lastPrune = 0;
 
   async search(raw: z.input<typeof searchInput>): Promise<Reply> {
     const input = searchInput.parse(raw);
@@ -77,6 +85,9 @@ export class HomeService {
     this.guard(input.criteria);
     const area = await this.listings.load(input, input.listing_type);
     const result = await rankHomes(area.homes, input.criteria, this.services);
+    if (area.homes.length === 0) {
+      result.notes.push(`No listings came back for ${describeArea(input)}. Check the spelling, or try a ZIP code.`);
+    }
     if (area.total_available > area.homes.length) {
       result.notes.push(`Searched ${area.homes.length} of ${area.total_available} homes in ${describeArea(input)}. A ZIP code search would be more complete.`);
     }
@@ -85,8 +96,19 @@ export class HomeService {
       .digest('hex')
       .slice(0, 10)}`;
     const title = `Homes ${input.listing_type === 'sale' ? 'for sale' : 'to rent'} in ${describeArea(input)}`;
-    const saved: SavedSearch = { id, title, sample: area.sample, ...result };
-    await this.store.set(`search:${id}`, saved);
+    const saved: SavedSearch = {
+      id,
+      title,
+      sample: area.sample,
+      total_matches: result.ranked.length,
+      ranked: result.ranked.slice(0, SAVED_HOMES),
+      notes: result.notes,
+    };
+    await this.searches.set(`search:${id}`, saved);
+    if (Date.now() - this.lastPrune > HOUR) {
+      this.lastPrune = Date.now();
+      void this.searches.prune(SEARCH_LIFETIME).catch(() => undefined);
+    }
 
     const page = result.ranked.slice(input.offset, input.offset + input.limit);
     const advice = result.ranked.length < 3 ? exclusionText(result.exclusions) : null;
@@ -119,10 +141,10 @@ export class HomeService {
     return {
       text: join(
         saved.sample && SAMPLE_WARNING,
-        `${saved.title}: ${homes.length} of ${saved.ranked.length} matches.`,
+        `${saved.title}: ${homes.length} of ${saved.total_matches} matches.`,
         ...homes.map((e, i) => homeText(e, i + 1)),
       ),
-      data: { view: 'results', search_id: saved.id, title: saved.title, sample: saved.sample, total_matches: saved.ranked.length, homes, notes: saved.notes },
+      data: { view: 'results', search_id: saved.id, title: saved.title, sample: saved.sample, total_matches: saved.total_matches, homes, notes: saved.notes },
     };
   }
 
@@ -139,7 +161,7 @@ export class HomeService {
           .map((label, row) => [label, ...homes.map((e, i) => `- Home ${i + 1}: ${e.checks[row]!.status}, ${e.checks[row]!.evidence}`)].join('\n'))
           .join('\n'),
       ),
-      data: { view: 'comparison', search_id: saved.id, title: saved.title, sample: saved.sample, total_matches: saved.ranked.length, homes, notes: [] },
+      data: { view: 'comparison', search_id: saved.id, title: saved.title, sample: saved.sample, total_matches: saved.total_matches, homes, notes: [] },
     };
   }
 
@@ -154,9 +176,11 @@ export class HomeService {
 
   async check(input: z.infer<typeof checkInput>): Promise<Reply> {
     this.guard(input.criteria);
-    const spot = await this.services.geocoder.locate(input.address).catch(() => {
+    const found = await this.services.geocoder.locate(input.address).catch(() => {
       throw new UserFacingError("The address lookup service didn't respond. Try again in a minute.");
     });
+    // A city or street is not a home, so judging its centre would be made-up evidence.
+    const spot = found?.precision === 'address' ? found : null;
     // A failed or exhausted record lookup only costs detail, so carry on without it.
     const record = await this.listings.record(input.address).catch(() => null);
     if (!spot && !record) {
@@ -213,7 +237,7 @@ export class HomeService {
   }
 
   private async saved(id: string): Promise<SavedSearch> {
-    const saved = await this.store.get<SavedSearch>(`search:${id}`, 7 * 24 * HOUR);
+    const saved = await this.searches.get<SavedSearch>(`search:${id}`, SEARCH_LIFETIME);
     if (!saved) throw new UserFacingError('That search has expired or the search_id is wrong. Call search_homes again.');
     return saved;
   }

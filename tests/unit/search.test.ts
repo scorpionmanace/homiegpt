@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DEEP_CHECK_LIMIT, rankHomes } from '../../src/core/search.js';
+import { FLOOD_CHECK_LIMIT, rankHomes } from '../../src/core/search.js';
 import type { Criterion } from '../../src/core/types.js';
 import { home, maxPrice, services } from '../helpers.js';
 
@@ -35,12 +35,28 @@ describe('rankHomes', () => {
     expect(driveMinutes).toHaveBeenCalledTimes(1);
     expect(driveMinutes.mock.calls[0]![0]).toHaveLength(1);
   });
-  it('caps deep checks, keeps the best homes and says so', async () => {
-    const homes = Array.from({ length: DEEP_CHECK_LIMIT + 5 }, (_, i) => home({ id: `h${i}`, price: 100 - i }));
-    const r = await rankHomes(homes, [maxPrice(1000), work], services());
-    expect(r.ranked).toHaveLength(DEEP_CHECK_LIMIT);
-    expect(r.ranked[0]!.home.price).toBe(100 - (DEEP_CHECK_LIMIT + 4));
-    expect(r.notes[0]).toContain(`best ${DEEP_CHECK_LIMIT} of ${DEEP_CHECK_LIMIT + 5}`);
+  it('checks the commute of every home, not just the cheapest', async () => {
+    const homes = Array.from({ length: 200 }, (_, i) => home({ id: `h${i}`, price: 1000 + i, lat: i }));
+    const driveMinutes = async (o: { lat: number }[]) => o.map((p) => (p.lat >= 100 ? 10 : 90));
+    const r = await rankHomes(homes, [work], services({ routing: { source: 'r', driveMinutes } }));
+    expect(r.ranked).toHaveLength(100);
+  });
+  it('limits flood lookups, but keeps the other homes and says they were not checked', async () => {
+    const zone = vi.fn(async () => ({ zone: 'X', high_risk: false }));
+    const homes = Array.from({ length: FLOOD_CHECK_LIMIT + 5 }, (_, i) => home({ id: `h${i}`, price: 100 - i }));
+    const flood: Criterion = { label: 'Dry', kind: 'flood_zone', importance: 'must' };
+    const r = await rankHomes(homes, [flood], services({ flood: { source: 'f', zone } }));
+    expect(zone).toHaveBeenCalledTimes(FLOOD_CHECK_LIMIT);
+    expect(r.ranked).toHaveLength(homes.length);
+    expect(r.ranked[0]!.home.price).toBe(100 - (homes.length - 1));
+    expect(r.ranked.at(-1)!.checks[0]).toMatchObject({ status: 'unknown', evidence: expect.stringContaining('Not checked') });
+    expect(r.notes[0]).toContain(`best ${FLOOD_CHECK_LIMIT} of ${homes.length}`);
+  });
+  it('counts two needs with the same label separately, and keeps the order given', async () => {
+    const r = await rankHomes([home({ price: 9, bedrooms: 4 })], [{ ...work, label: 'x' }, { ...maxPrice(5), label: 'x' }], services());
+    expect(r.exclusions).toEqual([{ label: 'x', missed_by: 1, only_reason_for: 1 }]);
+    const ok = await rankHomes([home()], [work, maxPrice(5e6)], services());
+    expect(ok.ranked[0]!.checks.map((c) => c.label)).toEqual(['Work', 'Under $5000000']);
   });
   it('excludes homes that fail only a deep check', async () => {
     const r = await rankHomes([home()], [work], services({ routing: { source: 'r', driveMinutes: async () => [90] } }));
