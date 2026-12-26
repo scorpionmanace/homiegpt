@@ -43,5 +43,5 @@ export function exclusionText(exclusions: Exclusion[]): string | null {
 export function questionsFor(checks: Check[]): string[] {
   return checks
     .filter((c) => c.status === 'unknown')
-    .map((c) => (c.evidence.startsWith('Not in the data. Ask: ') ? c.evidence.slice(22) : `Can you confirm this: ${c.label}?`));
+    .map((c) => c.question ?? `Can you confirm this: ${c.label}?`);
 }

@@ -1,7 +1,7 @@
 import { boxAround, nearest } from './geo.js';
 import type { Check, Criterion, EvaluatedHome, Home, ListingField, NumericField, Services } from './types.js';
 
-type Verdict = Pick<Check, 'status' | 'evidence' | 'source'>;
+type Verdict = Pick<Check, 'status' | 'evidence' | 'source' | 'question'>;
 
 const FIELD_NAMES: Record<ListingField, string> = {
   price: 'price',
@@ -126,21 +126,16 @@ async function checkFlood(homes: Home[], services: Services): Promise<Verdict[]>
 
 const UNAVAILABLE = "Couldn't be checked just now";
 
-/** Kinds that need no network call, so they can run on every home. */
-export const isCheap = (c: Criterion) => c.kind === 'listing_field' || c.kind === 'feature' || c.kind === 'unverifiable';
-
 async function verdictsFor(homes: Home[], c: Criterion, services: Services): Promise<Verdict[]> {
   switch (c.kind) {
     case 'listing_field':
       return homes.map((h) => checkListingField(h, c));
     case 'feature':
       return homes.map((h) => checkFeature(h, c));
-    case 'unverifiable':
-      return all(homes, {
-        status: 'unknown',
-        evidence: `Not in the data. Ask: ${c.question ?? `"Can you tell me about this: ${c.label}?"`}`,
-        source: 'none',
-      });
+    case 'unverifiable': {
+      const question = c.question ?? `Can you tell me about this: ${c.label}?`;
+      return all(homes, { status: 'unknown', evidence: `Not in the data. Ask: ${question}`, source: 'none', question });
+    }
     case 'near_place':
       return checkNearPlace(homes, c, services).catch(() =>
         all(homes, { status: 'unknown', evidence: UNAVAILABLE, source: services.places.source }),
