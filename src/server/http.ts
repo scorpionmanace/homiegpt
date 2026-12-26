@@ -11,12 +11,13 @@ const CORS = {
 };
 
 /** A web-standard handler. Any origin may call it: it is read-only, public and has no sign-in. */
-export function createFetchHandler(makeServer: () => McpServer) {
+export function createFetchHandler(makeServer: () => McpServer, previewHtml?: string) {
   const mcp = createMcpHandler(() => makeServer());
   const respond = async (request: Request): Promise<Response> => {
     const { pathname } = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
     if (pathname === '/healthz') return Response.json({ ok: true });
+    if (pathname === '/' && previewHtml) return new Response(previewHtml, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     if (pathname !== '/mcp') return new Response('Not found. The MCP endpoint is /mcp.', { status: 404 });
     if (request.method !== 'POST') return mcp.fetch(request);
     const body = await request.text();
@@ -31,9 +32,13 @@ export function createFetchHandler(makeServer: () => McpServer) {
   };
 }
 
-export function startHttp(makeServer: () => McpServer, port: number): Promise<{ port: number; close: () => Promise<void> }> {
+export function startHttp(
+  makeServer: () => McpServer,
+  port: number,
+  previewHtml?: string,
+): Promise<{ port: number; close: () => Promise<void> }> {
   return new Promise((resolve) => {
-    const server = serve({ fetch: createFetchHandler(makeServer), port }, (info: AddressInfo) =>
+    const server = serve({ fetch: createFetchHandler(makeServer, previewHtml), port }, (info: AddressInfo) =>
       resolve({
         port: info.port,
         close: () => new Promise<void>((done) => server.close(() => done())),
