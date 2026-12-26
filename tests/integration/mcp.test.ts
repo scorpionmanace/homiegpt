@@ -115,6 +115,21 @@ describe('http routes', () => {
     expect(r.status).toBe(204);
     expect(r.headers.get('access-control-allow-origin')).toBe('*');
   });
+  it.each(['2025-06-18', '2025-11-25'])('answers %s clients with plain JSON, not a stream', async (protocolVersion) => {
+    const post = (body: object) =>
+      fetch(`${url}/mcp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': protocolVersion },
+        body: JSON.stringify({ jsonrpc: '2.0', ...body }),
+      });
+    const init = await post({ id: 1, method: 'initialize', params: { protocolVersion, capabilities: {}, clientInfo: { name: 't', version: '1' } } });
+    expect(init.headers.get('content-type')).toContain('application/json');
+    expect(((await init.json()) as any).result.protocolVersion).toBe(protocolVersion);
+    expect((await post({ method: 'notifications/initialized' })).status).toBe(202);
+    const list = await post({ id: 2, method: 'tools/list' });
+    expect(list.headers.get('content-type')).toContain('application/json');
+    expect(((await list.json()) as any).result.tools).toHaveLength(5);
+  });
   it('refuses oversized requests and plain GETs', async () => {
     expect((await fetch(`${url}/mcp`, { method: 'POST', body: 'x'.repeat(100_001) })).status).toBe(413);
     expect((await fetch(`${url}/mcp`)).status).toBe(405);
