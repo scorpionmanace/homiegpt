@@ -1,0 +1,163 @@
+import { z } from 'zod';
+
+export const LISTING_FIELDS = [
+  'price',
+  'bedrooms',
+  'bathrooms',
+  'square_feet',
+  'lot_square_feet',
+  'year_built',
+  'hoa_fee',
+  'days_on_market',
+  'property_type',
+] as const;
+export type ListingField = (typeof LISTING_FIELDS)[number];
+export type NumericField = Exclude<ListingField, 'property_type'>;
+
+export const PROPERTY_TYPES = [
+  'Single Family',
+  'Condo',
+  'Townhouse',
+  'Manufactured',
+  'Multi-Family',
+  'Apartment',
+  'Land',
+] as const;
+
+export const FEATURES = ['garage', 'pool', 'fireplace', 'cooling'] as const;
+export type Feature = (typeof FEATURES)[number];
+
+export const PLACE_CATEGORIES = [
+  'supermarket',
+  'park',
+  'school',
+  'transit_stop',
+  'cafe',
+  'gym',
+  'pharmacy',
+  'hospital',
+] as const;
+export type PlaceCategory = (typeof PLACE_CATEGORIES)[number];
+
+export const LISTING_TYPES = ['sale', 'rent'] as const;
+export type ListingType = (typeof LISTING_TYPES)[number];
+
+/**
+ * One flat shape for every kind of criterion. Assistants differ in how well they
+ * handle nested unions in tool schemas, so the per-kind rules live in superRefine.
+ */
+export const criterionSchema = z
+  .object({
+    label: z.string().min(1).max(120).describe("The need in the user's own words, for example 'Walk to groceries'"),
+    kind: z
+      .enum(['listing_field', 'feature', 'near_place', 'commute', 'flood_zone', 'unverifiable'])
+      .describe(
+        "How to check it. Use 'unverifiable' for anything the other kinds can't check, such as natural light or noise. Never drop a need.",
+      ),
+    importance: z.enum(['must', 'nice']).describe("'must' excludes homes that miss it; 'nice' only affects ranking"),
+    field: z.enum(LISTING_FIELDS).optional().describe('For listing_field'),
+    min: z.number().optional().describe('For listing_field: lowest acceptable value, inclusive'),
+    max: z.number().optional().describe('For listing_field: highest acceptable value, inclusive'),
+    one_of: z.array(z.enum(PROPERTY_TYPES)).min(1).optional().describe('For listing_field with field property_type'),
+    feature: z.enum(FEATURES).optional().describe('For feature'),
+    category: z.enum(PLACE_CATEGORIES).optional().describe('For near_place'),
+    max_miles: z.number().positive().max(25).optional().describe('For near_place: straight-line miles. A short walk is about 0.5'),
+    to_address: z.string().min(3).max(200).optional().describe('For commute: destination address or city'),
+    max_minutes: z.number().positive().max(240).optional().describe('For commute: longest one-way drive'),
+    question: z.string().max(300).optional().describe('For unverifiable: a question the user could ask the agent'),
+  })
+  .superRefine((c, ctx) => {
+    const need = (ok: boolean, message: string) => {
+      if (!ok) ctx.addIssue({ code: 'custom', message: `"${c.label}": ${message}` });
+    };
+    if (c.kind === 'listing_field') {
+      need(c.field !== undefined, 'listing_field needs a field');
+      if (c.field === 'property_type') need(c.one_of !== undefined, 'property_type needs one_of');
+      else need(c.min !== undefined || c.max !== undefined, 'needs min or max');
+      need(c.min === undefined || c.max === undefined || c.min <= c.max, 'min is greater than max');
+    }
+    if (c.kind === 'feature') need(c.feature !== undefined, 'feature needs a feature name');
+    if (c.kind === 'near_place') need(!!c.category && c.max_miles !== undefined, 'near_place needs category and max_miles');
+    if (c.kind === 'commute') need(!!c.to_address && c.max_minutes !== undefined, 'commute needs to_address and max_minutes');
+  });
+export type Criterion = z.infer<typeof criterionSchema>;
+
+export interface Point {
+  lat: number;
+  lng: number;
+}
+
+export interface Home extends Point {
+  id: string;
+  address: string;
+  city: string;
+  state: string;
+  zip: string;
+  /** null when we only know the address, so availability is not confirmed. */
+  listing_type: ListingType | null;
+  price: number | null;
+  property_type: string | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  square_feet: number | null;
+  lot_square_feet: number | null;
+  year_built: number | null;
+  hoa_fee: number | null;
+  days_on_market: number | null;
+  /** A missing key means the source doesn't say. */
+  features: Partial<Record<Feature, boolean>>;
+  agent: { name: string | null; office: string | null; phone: string | null } | null;
+  last_seen: string | null;
+  source: string;
+}
+
+export type CheckStatus = 'met' | 'missed' | 'unknown';
+
+export interface Check {
+  label: string;
+  importance: 'must' | 'nice';
+  status: CheckStatus;
+  evidence: string;
+  source: string;
+}
+
+export interface Place extends Point {
+  name: string;
+}
+
+export interface BoundingBox {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
+export interface Geocoder {
+  locate(address: string): Promise<(Point & { matched: string; city: string; state: string; zip: string }) | null>;
+}
+export interface PlacesService {
+  readonly source: string;
+  find(category: PlaceCategory, box: BoundingBox): Promise<Place[]>;
+}
+export interface RoutingService {
+  readonly source: string;
+  /** Minutes from each origin, in order. null when no route exists. */
+  driveMinutes(origins: Point[], destination: Point): Promise<(number | null)[]>;
+}
+export interface FloodService {
+  readonly source: string;
+  /** null when the area isn't mapped. */
+  zone(point: Point): Promise<{ zone: string; high_risk: boolean } | null>;
+}
+
+export interface Services {
+  geocoder: Geocoder;
+  places: PlacesService;
+  routing: RoutingService;
+  flood: FloodService;
+}
+
+export interface EvaluatedHome {
+  home: Home;
+  checks: Check[];
+}
