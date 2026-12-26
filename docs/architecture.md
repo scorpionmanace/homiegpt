@@ -1,0 +1,82 @@
+# Architecture
+
+One server and one set of tools serve every assistant. The assistant understands the user; the server checks facts.
+
+```mermaid
+flowchart TB
+  chatgpt[ChatGPT: cards] --> mcp
+  claude[Claude: cards] --> mcp
+  gemini[Gemini: text] --> mcp
+  mcp["MCP layer: HTTP /mcp or stdio"] --> core
+  subgraph core[Core library]
+    filter[Filter homes] --> check[Check criteria] --> rank[Rank and explain]
+  end
+  core --> listings[(Listings: RentCast or sample)]
+  core --> places[(Places: OpenStreetMap)]
+  core --> routing[(Commute: OSRM)]
+  core --> flood[(Flood zones: FEMA)]
+```
+
+## 1. Requirements
+
+See [requirements.md](requirements.md).
+
+## 2. Estimations
+
+| Item | Estimate | Basis |
+| --- | --- | --- |
+| Free listing requests | 50 a month | RentCast free plan |
+| Listings per request | Up to 500 | RentCast listings endpoint |
+| Cost of a new area | 1 request per listing type, then cached for 24 hours | One request per city and type |
+| Expensive checks per search | 50 homes at most | Fixed cap, reported to the user when it applies |
+| Cache size | About 1 MB per area | 500 homes at 2 KB (assumed) |
+
+## 3. Core entities
+
+| Entity | What it holds |
+| --- | --- |
+| `Home` | Address, coordinates, price, size, features, agent, listing date |
+| `Criterion` | The user's words, a kind, its parameters, and must or nice |
+| `Check` | One criterion judged against one home: status, evidence, source |
+| `Search` | The request, ranked homes with checks, and exclusion counts |
+
+## 4. API
+
+| Tool | Purpose | UI |
+| --- | --- | --- |
+| `search_homes` | Find and rank homes | No |
+| `show_homes` | Display results from a search | Cards |
+| `get_home_details` | Everything known about one home | No |
+| `compare_homes` | Two to four homes side by side | Comparison |
+| `check_home` | Judge any US address | No |
+
+| HTTP route | Purpose |
+| --- | --- |
+| `POST /mcp` | MCP over Streamable HTTP |
+| `GET /healthz` | Uptime check |
+
+## 5. Design decisions
+
+**The assistant parses, the server verifies.** The assistant turns "close to a supermarket" into a typed criterion. The server never calls a model, so it costs the same and behaves the same for every assistant.
+
+**Criteria are one flat object.** A union type per kind would be tidier in TypeScript, but nested unions in tool schemas are handled differently by different assistants. A flat object with a `kind` field, validated on the server, is the safer shape.
+
+**Search and display are separate tools.** The assistant can search, refine and reason without redrawing cards, then show the result once.
+
+**Cheap checks run first.** Listing facts remove most homes before any network call for places, commute or flood zones.
+
+**Files, not a database.** Areas and searches are cached as JSON files. That suits a single instance and a local install. Move to Postgres when there is more than one instance.
+
+**UI follows the open MCP Apps standard.** There is no ChatGPT-only code path.
+
+## 6. Bottlenecks and limitations
+
+| Limit | Response |
+| --- | --- |
+| RentCast has no photos or descriptions | Link to Street View; mark visual criteria unknown |
+| 50 free listing requests a month | 24-hour cache and a hard stop |
+| Only the first 500 homes of a large city are loaded | Say so in the result; ZIP searches are more complete |
+| Public map services are shared and rate limited | Cache, cap at 50 homes, degrade to unknown |
+| Commute times ignore traffic | Labelled as an estimate without traffic |
+| OpenStreetMap is incomplete | Evidence says "mapped", never "exists" |
+| One instance only | Documented; Postgres is the next step |
