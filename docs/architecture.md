@@ -28,7 +28,8 @@ See [requirements.md](requirements.md).
 | Free listing requests | 50 a month | RentCast free plan |
 | Listings per request | Up to 500 | RentCast listings endpoint |
 | Cost of a new area | 1 request per listing type, then cached for 24 hours | One request per city and type |
-| Expensive checks per search | 50 homes at most | Fixed cap, reported to the user when it applies |
+| Commute requests per search | 6 at most | Up to 500 homes, 90 per request |
+| Flood lookups per search | 50 at most | One request per home; the rest are marked not checked |
 | Cache size | About 1 MB per area | 500 homes at 2 KB (assumed) |
 
 ## 3. Core entities
@@ -63,7 +64,7 @@ See [requirements.md](requirements.md).
 
 **Search and display are separate tools.** The assistant can search, refine and reason without redrawing cards, then show the result once.
 
-**Cheap checks run first.** Listing facts remove most homes before any network call for places, commute or flood zones.
+**Checks run cheapest first.** Listing facts, then places, then commute, then flood zones. A home that misses a must-have drops out before the next stage costs anything.
 
 **Files, not a database.** Areas and searches are cached as JSON files. That suits a single instance and a local install. Move to Postgres when there is more than one instance.
 
@@ -76,7 +77,8 @@ See [requirements.md](requirements.md).
 | RentCast has no photos or descriptions | Link to Street View; mark visual criteria unknown |
 | 50 free listing requests a month | 24-hour cache and a hard stop |
 | Only the first 500 homes of a large city are loaded | Say so in the result; ZIP searches are more complete |
-| Public map services are shared and rate limited | Cache, cap at 50 homes, degrade to unknown |
+| Public map services are shared and rate limited | Cache, batch, limit flood lookups, degrade to unknown |
+| Anyone can call a public server | Hard monthly stop on listing requests; add sign-in or rate limits before wide release |
 | Commute times ignore traffic | Labelled as an estimate without traffic |
 | OpenStreetMap is incomplete | Evidence says "mapped", never "exists" |
 | One instance only | Documented; Postgres is the next step |
