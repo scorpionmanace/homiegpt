@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { describeArea } from '../../src/providers/listings.js';
-import { RentCastProvider, toHome, type RentCastRecord } from '../../src/providers/rentcast.js';
+import { cityName, RentCastProvider, toHome, type RentCastRecord } from '../../src/providers/rentcast.js';
 import { FileStore, HOUR } from '../../src/providers/store.js';
 
 const record: RentCastRecord = {
@@ -24,15 +24,28 @@ const provider = (doFetch: unknown, monthlyLimit = 45) =>
 
 describe('RentCastProvider', () => {
   it('requests a city with the key in a header, not the URL', async () => {
-    const f = vi.fn(async () => json([record, { ...record, id: 'nowhere', latitude: undefined }], { headers: { 'X-Total-Count': '812' } }));
-    const area = await provider(f).load({ city: 'San Jose', state: 'CA' }, 'sale');
+    const full = Array.from({ length: 498 }, (_, i) => ({ ...record, id: `r${i}` }));
+    const f = vi.fn(async () => json([...full, { ...record, propertyType: 'Land' }, { ...record, latitude: undefined }], { headers: { 'X-Total-Count': '812' } }));
+    const area = await provider(f).load({ city: 'san jose', state: 'ca' }, 'sale');
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toContain('/v1/listings/sale?');
     expect(url).toContain('city=San+Jose&state=CA');
     expect(url).not.toContain('secret');
     expect(init.headers).toMatchObject({ 'X-Api-Key': 'secret' });
     expect(area).toMatchObject({ total_available: 812, sample: false });
-    expect(area.homes).toHaveLength(1);
+    expect(area.homes).toHaveLength(498);
+  });
+  it('does not call an area partial only because land was left out', async () => {
+    const f = async () => json([record, { ...record, propertyType: 'Land' }], { headers: { 'X-Total-Count': '2' } });
+    expect(await provider(f).load({ zip: '95123' }, 'sale')).toMatchObject({ total_available: 1 });
+  });
+  it('saves most of the budget for searches', async () => {
+    const f = vi.fn(async () => json([record]));
+    const p = provider(f, 6);
+    await p.record('1 A St');
+    await p.record('2 A St');
+    await expect(p.record('3 A St')).rejects.toThrow('used its listing requests');
+    await expect(p.load({ zip: '95123' }, 'sale')).resolves.toBeTruthy();
   });
   it('uses the long-term rental endpoint and ZIP codes', async () => {
     const f = vi.fn(async () => json([]));
@@ -94,4 +107,21 @@ it('maps missing facts to null', () => {
 it('names areas', () => {
   expect(describeArea({ zip: '95123' })).toBe('95123');
   expect(describeArea({ city: 'Austin', state: 'TX' })).toBe('Austin, TX');
+});
+
+it.each([['san jose', 'San Jose'], ['SAN JOSE', 'San Jose'], ['McKinney', 'McKinney'], [' winston-salem ', 'Winston-Salem']])('fixes the case of "%s"', (raw, name) => {
+  expect(cityName(raw)).toBe(name);
+});
+
+it('prunes only old entries', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'hg-'));
+  let now = Date.now();
+  const s = new FileStore(dir, () => now);
+  await s.set('old', 1);
+  await s.prune(HOUR);
+  expect(await s.get('old')).toBe(1);
+  now += 2 * HOUR;
+  await s.prune(HOUR);
+  expect(await s.get('old')).toBeNull();
+  await new FileStore(join(dir, 'missing')).prune(1);
 });
