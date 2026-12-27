@@ -19,10 +19,14 @@ const steps: [string, () => Promise<unknown>][] = [
   ['Commute minutes', () => new OsrmRouting(store).driveMinutes([sanJose], { lat: 37.4443, lng: -122.1598 })],
   ['Flood zone', () => new FemaFlood(store).zone(sanJose)],
   // One of each, so an empty answer from a broken map can't pass for "no hazard".
-  ['Fire zone, downtown San Jose', () => new CalFireZones(store).zone({ ...sanJose, state: 'CA' })],
-  ['Fire zone, Paradise (expect a hazard zone)', async () => {
+  ['Fire zone, downtown San Jose (expect none)', async () => {
+    const zone = await new CalFireZones(store).zone({ ...sanJose, state: 'CA' });
+    if (zone !== 'none') throw new Error(`expected none, got ${zone}`);
+    return zone;
+  }],
+  ['Fire zone, Paradise (expect Very High)', async () => {
     const zone = await new CalFireZones(store).zone({ lat: 39.7596, lng: -121.6219, state: 'CA' });
-    if (zone === 'none') throw new Error('expected a hazard zone, got none');
+    if (zone !== 'Very High') throw new Error(`expected Very High, got ${zone}`);
     return zone;
   }],
 ];

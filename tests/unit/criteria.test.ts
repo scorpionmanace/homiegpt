@@ -145,7 +145,7 @@ it('gives each check a topic and a short value', async () => {
 
 describe('fire zone', () => {
   const c: Criterion = { label: 'Low fire risk', kind: 'fire_zone', importance: 'nice' };
-  it.each([['Very High', 'missed'], ['High', 'missed'], ['Moderate', 'met'], ['none', 'met'], [null, 'unknown']] as const)('%s is %s', async (zone, status) =>
+  it.each([['Very High', 'missed'], ['High', 'missed'], ['Moderate', 'met'], ['none', 'met'], ['unmapped', 'unknown'], [null, 'unknown']] as const)('%s is %s', async (zone, status) =>
     expect((await only({}, c, services({ fire: { source: 'f', zone: async () => zone } }))).status).toBe(status));
   it('is unknown when the map is down', async () => {
     const fire = { source: 'f', zone: async () => { throw new Error('down'); } };

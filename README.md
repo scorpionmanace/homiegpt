@@ -67,7 +67,7 @@ npx playwright install chromium && npm run test:e2e
 - No photos on the cards. RentCast has none, and listing sites' photos aren't ours to reuse.
 - Homes found by the assistant vary from one search to the next, and may no longer be available.
 - Commute times ignore traffic. Distances to places are in a straight line.
-- Fire zones cover California only. They rate the area, not one home or its insurance, and a city may have adopted a stricter map.
+- Fire zones cover California only, without federal land. They rate the area, not one home or its insurance, and a city may have adopted a stricter map.
 - No school ratings. Distance to a school works; the 1–10 scores on listing sites are licensed data.
 - One server instance at a time: the cache is on disk.
 

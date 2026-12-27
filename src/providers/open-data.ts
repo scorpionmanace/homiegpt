@@ -1,4 +1,4 @@
-import type { BoundingBox, FireService, FloodService, FloodZone, Geocoder, Located, Place, PlaceCategory, PlacesService, Point, RoutingService } from '../core/types.js';
+import type { BoundingBox, FireService, FireZone, FloodService, FloodZone, Geocoder, Located, Place, PlaceCategory, PlacesService, Point, RoutingService } from '../core/types.js';
 import { HOUR, type FileStore } from './store.js';
 
 type Fetch = typeof fetch;
@@ -212,7 +212,8 @@ export class FemaFlood implements FloodService {
 }
 
 const FIRE_LAYERS = 'https://services1.arcgis.com/jUJYIo9tSA7EHvfZ/arcgis/rest/services';
-const FIRE_CLASSES = ['Very High', 'High', 'Moderate'] as const;
+/** The map's names, worst first. City maps also mark the areas they looked at and found outside every zone. */
+const FIRE_CLASSES: [string, FireZone][] = [['Very High', 'Very High'], ['High', 'High'], ['Moderate', 'Moderate'], ['NonWildland', 'none']];
 
 /**
  * CAL FIRE's Fire Hazard Severity Zones. Cities and state land are separate maps, and a home is on one of them:
@@ -229,18 +230,18 @@ export class CalFireZones implements FireService {
     if (home.state !== 'CA') return null;
     const at = `${home.lng.toFixed(5)},${home.lat.toFixed(5)}`;
     const key = `fire:v1:${at}`;
-    type Zone = Awaited<ReturnType<FireService['zone']>>;
-    const cached = await this.store.get<{ zone: Zone }>(key, 90 * 24 * HOUR);
+    const cached = await this.store.get<{ zone: FireZone }>(key, 90 * 24 * HOUR);
     if (cached) return cached.zone;
-    // Both must answer: a missing map must never read as "outside every zone".
+    // Both must answer: a missing map must never hide a worse zone.
     const maps = await Promise.all(
       ['FHSALRA25_v1_All', 'FHSZSRA_23_3'].map((map) =>
         zonesAt<{ FHSZ_Description: string }>(this.doFetch, `${FIRE_LAYERS}/${map}/FeatureServer/0`, at, 'FHSZ_Description'),
       ),
     );
     const found = maps.flat().map((z) => z.FHSZ_Description);
-    const zone = FIRE_CLASSES.find((c) => found.includes(c)) ?? (found.length === 0 ? 'none' : null);
-    if (zone === null) throw new Error(`Unfamiliar fire zone: ${found.join(', ')}`);
+    // On neither map means nobody rated it, not that it's safe.
+    const zone = found.length === 0 ? 'unmapped' : FIRE_CLASSES.find(([name]) => found.includes(name))?.[1];
+    if (!zone) throw new Error(`Unfamiliar fire zone: ${found.join(', ')}`);
     await this.store.set(key, { zone });
     return zone;
   }

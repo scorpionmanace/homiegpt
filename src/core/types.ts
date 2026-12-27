@@ -175,10 +175,13 @@ export interface FloodService {
   zone(point: Point): Promise<FloodZone | null>;
 }
 
+/** 'none' is mapped as outside every hazard zone. 'unmapped' is not on the state's maps, such as federal land. */
+export type FireZone = 'Very High' | 'High' | 'Moderate' | 'none' | 'unmapped';
+
 export interface FireService {
   readonly source: string;
-  /** 'none' is outside every mapped zone. null where the maps don't reach, which is anywhere outside California. */
-  zone(home: Point & { state: string }): Promise<'Very High' | 'High' | 'Moderate' | 'none' | null>;
+  /** null outside California. */
+  zone(home: Point & { state: string }): Promise<FireZone | null>;
 }
 
 export interface Services {

@@ -133,8 +133,13 @@ describe('CalFireZones', () => {
     await fire.zone(p);
     expect(f.spy).toHaveBeenCalledTimes(2);
   });
-  it('says none only when both maps answer', async () => {
-    expect(await new CalFireZones(store, maps(zones(), zones())).zone(p)).toBe('none');
+  it('tells rated and safe apart from never rated', async () => {
+    // Answers seen on the live maps: downtown San Jose, then Yosemite Valley.
+    expect(await new CalFireZones(store, maps(zones('NonWildland'), zones())).zone(p)).toBe('none');
+    expect(await new CalFireZones(store, maps(zones(), zones())).zone({ ...p, lat: 3 })).toBe('unmapped');
+    expect(await new CalFireZones(store, maps(zones('NonWildland'), zones('High'))).zone({ ...p, lat: 4 })).toBe('High');
+  });
+  it('fails, rather than guess, when a map errors or uses a new name', async () => {
     await expect(new CalFireZones(store, maps(zones(), { error: {} })).zone({ ...p, lat: 1 })).rejects.toThrow('error');
     await expect(new CalFireZones(store, maps(zones('Extreme'), zones())).zone({ ...p, lat: 2 })).rejects.toThrow('Unfamiliar');
   });

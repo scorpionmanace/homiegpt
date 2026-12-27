@@ -1,5 +1,5 @@
 import { boxAround, nearest } from './geo.js';
-import type { Check, Criterion, EvaluatedHome, FireService, FloodZone, Home, ListingField, NumericField, Services } from './types.js';
+import type { Check, Criterion, EvaluatedHome, FireZone, FloodZone, Home, ListingField, NumericField, Services } from './types.js';
 
 type Verdict = Pick<Check, 'status' | 'evidence' | 'source' | 'question' | 'value' | 'short'>;
 
@@ -140,9 +140,10 @@ const floodVerdict = (z: FloodZone | null): Unsourced =>
   z ? FLOOD_VERDICTS[z.risk](z.zone) : { status: 'unknown', evidence: 'Not covered by a flood map' };
 
 /** The state rates how hazardous an area is. It isn't a forecast for one home, so the wording stays with the zone. */
-function fireVerdict(zone: Awaited<ReturnType<FireService['zone']>>): Unsourced {
+function fireVerdict(zone: FireZone | null): Unsourced {
   if (zone === null) return { status: 'unknown', evidence: 'Fire zones are only checked in California' };
-  if (zone === 'none') return { status: 'met', evidence: "Outside California's mapped fire hazard zones", short: 'None mapped' };
+  if (zone === 'unmapped') return { status: 'unknown', evidence: "Not covered by the state's fire maps, which leave out federal land" };
+  if (zone === 'none') return { status: 'met', evidence: "Outside California's fire hazard zones", short: 'No zone' };
   return { status: zone === 'Moderate' ? 'met' : 'missed', evidence: `${zone} fire hazard zone`, short: zone };
 }
 
