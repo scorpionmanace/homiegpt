@@ -1,0 +1,134 @@
+import { describe, expect, it, vi } from 'vitest';
+import { evaluate, formatField } from '../../src/core/criteria.js';
+import { criterionSchema, type Criterion } from '../../src/core/types.js';
+import { home, maxPrice, services } from '../helpers.js';
+
+const only = async (h: Parameters<typeof home>[0], c: Criterion, s = services()) =>
+  (await evaluate([home(h)], [c], s))[0]!.checks[0]!;
+
+describe('criterion schema', () => {
+  const base = { label: 'x', importance: 'must' };
+  it.each([
+    [{ ...base, kind: 'listing_field' }, 'needs a field'],
+    [{ ...base, kind: 'listing_field', field: 'price' }, 'needs min or max'],
+    [{ ...base, kind: 'listing_field', field: 'price', min: 5, max: 1 }, 'min is greater'],
+    [{ ...base, kind: 'listing_field', field: 'property_type' }, 'needs one_of'],
+    [{ ...base, kind: 'feature' }, 'needs a feature name'],
+    [{ ...base, kind: 'near_place', category: 'park' }, 'max_miles'],
+    [{ ...base, kind: 'commute', to_address: 'Palo Alto' }, 'max_minutes'],
+  ])('rejects an incomplete criterion %#', (input, message) => {
+    const result = criterionSchema.safeParse(input);
+    expect(result.success).toBe(false);
+    expect(result.error!.issues.map((i) => i.message).join()).toContain(message);
+  });
+  it('accepts zero as a bound', () => {
+    expect(criterionSchema.safeParse({ ...base, kind: 'listing_field', field: 'hoa_fee', max: 0 }).success).toBe(true);
+  });
+});
+
+describe('listing facts', () => {
+  it('includes the boundary value', async () => {
+    expect((await only({ price: 900 }, maxPrice(900))).status).toBe('met');
+    expect((await only({ price: 901 }, maxPrice(900))).status).toBe('missed');
+  });
+  it('honours a minimum', async () => {
+    const c: Criterion = { label: '3+ beds', kind: 'listing_field', field: 'bedrooms', min: 3, importance: 'must' };
+    expect((await only({ bedrooms: 2 }, c)).status).toBe('missed');
+    expect((await only({ bedrooms: 3 }, c)).status).toBe('met');
+  });
+  it('says unknown, not missed, when a fact is absent', async () => {
+    const c: Criterion = { label: 'Low HOA', kind: 'listing_field', field: 'hoa_fee', max: 300, importance: 'must' };
+    expect(await only({ hoa_fee: null }, c)).toMatchObject({ status: 'unknown', evidence: 'No HOA fee given' });
+  });
+  it('matches property types', async () => {
+    const c: Criterion = { label: 'House', kind: 'listing_field', field: 'property_type', one_of: ['Single Family'], importance: 'must' };
+    expect((await only({}, c)).status).toBe('met');
+    expect((await only({ property_type: 'Condo' }, c)).status).toBe('missed');
+  });
+  it.each([
+    ['price', 1250000, '$1,250,000'],
+    ['hoa_fee', 300, '$300 a month HOA fee'],
+    ['square_feet', 1500, '1,500 sq ft'],
+    ['lot_square_feet', 5000, '5,000 sq ft lot'],
+    ['year_built', 1999, 'Built in 1999'],
+    ['days_on_market', 4, '4 days on market'],
+    ['bedrooms', 0, 'Studio'],
+    ['bedrooms', 1, '1 bedroom'],
+    ['bathrooms', 2.5, '2.5 bathrooms'],
+    ['bathrooms', 1, '1 bathroom'],
+  ] as const)('formats %s', (field, value, text) => expect(formatField(field, value)).toBe(text));
+});
+
+describe('features', () => {
+  const c: Criterion = { label: 'Garage', kind: 'feature', feature: 'garage', importance: 'nice' };
+  it.each([
+    [{ garage: true }, 'met'],
+    [{ garage: false }, 'missed'],
+    [{}, 'unknown'],
+  ])('%o is %s', async (features, status) => expect((await only({ features }, c)).status).toBe(status));
+});
+
+describe('near a place', () => {
+  const c: Criterion = { label: 'Groceries', kind: 'near_place', category: 'supermarket', max_miles: 0.5, importance: 'must' };
+  const at = (lat: number) => services({ places: { source: 'Test map', find: async () => [{ name: 'Far', lat: 38, lng: -121.9 }, { name: 'Shop', lat, lng: -121.9 }] } });
+  it('uses the nearest place', async () => {
+    expect(await only({}, c, at(37.303))).toMatchObject({ status: 'met', evidence: '0.2 miles to Shop, in a straight line' });
+    expect((await only({}, c, at(37.32))).status).toBe('missed');
+  });
+  it('says nothing is mapped rather than nothing exists', async () => {
+    expect((await only({}, c)).evidence).toBe('No supermarket mapped within 0.5 miles');
+  });
+});
+
+describe('commute', () => {
+  const c: Criterion = { label: 'Work', kind: 'commute', to_address: 'Palo Alto', max_minutes: 25, importance: 'must' };
+  const takes = (m: number | null) => services({ routing: { source: 'r', driveMinutes: async () => [m] } });
+  it.each([
+    [25, 'met'],
+    [25.1, 'missed'],
+    [null, 'unknown'],
+  ])('%s minutes is %s', async (m, status) => expect((await only({}, c, takes(m))).status).toBe(status));
+  it('is unknown when the destination is not found', async () => {
+    const s = services({ geocoder: { locate: async () => null } });
+    expect((await only({}, c, s)).evidence).toBe('Couldn\'t find "Palo Alto"');
+  });
+});
+
+describe('flood zone', () => {
+  const c: Criterion = { label: 'No flood risk', kind: 'flood_zone', importance: 'must' };
+  const zone = (z: { zone: string; high_risk: boolean } | null) => services({ flood: { source: 'f', zone: async () => z } });
+  it.each([
+    [{ zone: 'AE', high_risk: true }, 'missed'],
+    [{ zone: 'X', high_risk: false }, 'met'],
+    [null, 'unknown'],
+  ])('%o is %s', async (z, status) => expect((await only({}, c, zone(z))).status).toBe(status));
+  it('keeps results in order across batches when some lookups fail', async () => {
+    const homes = Array.from({ length: 12 }, (_, i) => home({ id: `h${i}`, lat: i }));
+    const flood = { source: 'f', zone: async (p: { lat: number }) => { if (p.lat === 7) throw new Error('down'); return { zone: `Z${p.lat}`, high_risk: false }; } };
+    const out = await evaluate(homes, [c], services({ flood }));
+    expect(out[11]!.checks[0]!.evidence).toContain('Z11');
+    expect(out[7]!.checks[0]!.status).toBe('unknown');
+  });
+});
+
+describe('anything else', () => {
+  it('is unknown, with a question', async () => {
+    const c: Criterion = { label: 'Natural light', kind: 'unverifiable', importance: 'must' };
+    expect(await only({}, c)).toMatchObject({ status: 'unknown', evidence: expect.stringContaining('Natural light') });
+    expect((await only({}, { ...c, question: 'Which way does it face?' })).evidence).toBe('Not in the data. Ask: Which way does it face?');
+  });
+});
+
+describe('failing services', () => {
+  it('give unknowns, not errors', async () => {
+    const down = vi.fn().mockRejectedValue(new Error('down'));
+    const s = services({ places: { source: 'p', find: down }, routing: { source: 'r', driveMinutes: down } });
+    const near: Criterion = { label: 'a', kind: 'near_place', category: 'park', max_miles: 1, importance: 'must' };
+    const commute: Criterion = { label: 'b', kind: 'commute', to_address: 'xyz', max_minutes: 9, importance: 'must' };
+    const [e] = await evaluate([home()], [near, commute], s);
+    expect(e!.checks.map((k) => k.status)).toEqual(['unknown', 'unknown']);
+  });
+  it('are not called for an empty list', async () => {
+    expect(await evaluate([], [maxPrice(1)], services())).toEqual([]);
+  });
+});

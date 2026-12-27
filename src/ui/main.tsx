@@ -1,0 +1,245 @@
+import { useApp, useHostStyles, type App } from '@modelcontextprotocol/ext-apps/react';
+import { StrictMode, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { homeFacts } from '../core/text.js';
+import type { Check, CheckStatus, EvaluatedHome, Home } from '../core/types.js';
+import './styles.css';
+import { readView, type ViewData } from './types.js';
+
+const MAX_COMPARE = 4;
+const STATUS_WORDS: Record<CheckStatus, string> = { met: 'Met', missed: 'Missed', unknown: 'Unknown' };
+
+function StatusIcon({ status }: { status: CheckStatus }) {
+  const paths: Record<CheckStatus, string> = {
+    met: 'M4.5 8.3l2.4 2.4 4.6-5',
+    missed: 'M5.3 5.3l5.4 5.4M10.7 5.3l-5.4 5.4',
+    unknown: 'M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.6.3-.8.6-.8 1.2M8 11.4v.1',
+  };
+  return (
+    <svg className={`icon ${status}`} viewBox="0 0 16 16" role="img" aria-label={STATUS_WORDS[status]}>
+      <circle cx="8" cy="8" r="7.25" />
+      <path d={paths[status]} />
+    </svg>
+  );
+}
+
+function Fit({ checks }: { checks: Check[] }) {
+  if (checks.length === 0) return null;
+  const met = checks.filter((c) => c.status === 'met').length;
+  return (
+    <div className="fit">
+      <div className="fit-bar" aria-hidden="true">
+        {checks.map((c, i) => (
+          <i key={i} className={c.status} />
+        ))}
+      </div>
+      <span>
+        Meets {met} of {checks.length}
+      </span>
+    </div>
+  );
+}
+
+const [street, cityLine] = [(h: Home) => h.address.split(',')[0]!, (h: Home) => h.address.split(',').slice(1).join(',').trim()];
+const streetView = (h: Home) => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${h.lat},${h.lng}`;
+const mapLink = (h: Home) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(h.address)}`;
+
+const priceOf = (h: Home) => homeFacts(h).split(' · ')[0]!;
+const factsOf = (h: Home) => homeFacts(h).split(' · ').slice(1).join(' · ');
+
+function Card({ entry, sample, picked, canPick, onPick, app }: { entry: EvaluatedHome; sample: boolean; picked: boolean; canPick: boolean; onPick: () => void; app: App }) {
+  const { home, checks } = entry;
+  return (
+    <li className={`card${picked ? ' picked' : ''}`}>
+      <header>
+        <p className="price">{priceOf(home)}</p>
+        <h2>{street(home)}</h2>
+        <p className="quiet">{cityLine(home)}</p>
+        <p className="facts">{factsOf(home)}</p>
+      </header>
+      <Fit checks={checks} />
+      <ul className="checks">
+        {checks.map((c, i) => (
+          <li key={i}>
+            <StatusIcon status={c.status} />
+            <div>
+              <strong>{c.label}</strong>
+              {c.importance === 'must' && <span className="must">must-have</span>}
+              <p className="quiet">{c.evidence}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <footer>
+        <label className="pick">
+          <input type="checkbox" checked={picked} disabled={!canPick} onChange={onPick} />
+          Compare
+        </label>
+        {!sample && app.getHostCapabilities()?.openLinks && (
+          <span className="links">
+            <button className="link" onClick={() => void app.openLink({ url: streetView(home) })}>
+              Street View
+            </button>
+            <button className="link" onClick={() => void app.openLink({ url: mapLink(home) })}>
+              Map
+            </button>
+          </span>
+        )}
+      </footer>
+    </li>
+  );
+}
+
+function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare: (ids: string[]) => Promise<string | null> }) {
+  const [picked, setPicked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const toggle = (id: string) => {
+    const next = picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id];
+    setPicked(next);
+    const chosen = data.homes.filter((e) => next.includes(e.home.id));
+    // Lets the assistant understand "compare these" or "tell me about this one".
+    if (app.getHostCapabilities()?.updateModelContext) {
+      const text = chosen.length
+        ? `The user selected these homes from search ${data.search_id}: ${chosen.map((e) => `${e.home.address} (id: ${e.home.id})`).join('; ')}`
+        : 'The user has no homes selected.';
+      app.updateModelContext({ content: [{ type: 'text', text }] }).catch(() => undefined);
+    }
+  };
+  const compare = async () => {
+    setBusy(true);
+    setError(await onCompare(picked));
+    setBusy(false);
+  };
+
+  if (data.homes.length === 0) return <p className="empty">No homes to show. Ask for a wider area, or relax a must-have.</p>;
+  return (
+    <>
+      <ul className="cards" tabIndex={0} aria-label="Homes">
+        {data.homes.map((e) => (
+          <Card key={e.home.id} entry={e} sample={data.sample} app={app} picked={picked.includes(e.home.id)} canPick={picked.includes(e.home.id) || picked.length < MAX_COMPARE} onPick={() => toggle(e.home.id)} />
+        ))}
+      </ul>
+      {data.homes.length > 1 && (
+        <div className="bar">
+          <span className="quiet" aria-live="polite">
+            {error ?? (picked.length < 2 ? 'Pick two or more homes to compare' : `${picked.length} homes picked`)}
+          </span>
+          <button className="primary" disabled={picked.length < 2 || busy} onClick={() => void compare()}>
+            {busy ? 'Comparing…' : 'Compare'}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Comparison({ data, onBack }: { data: ViewData; onBack: (() => void) | null }) {
+  const rows = data.homes[0]?.checks ?? [];
+  return (
+    <>
+      {onBack && (
+        <button className="link back" onClick={onBack}>
+          Back to homes
+        </button>
+      )}
+      <div className="table" tabIndex={0} role="region" aria-label="Comparison">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">
+                <span className="sr">Need</span>
+              </th>
+              {data.homes.map(({ home, checks }) => (
+                <th scope="col" key={home.id}>
+                  <span className="price">{priceOf(home)}</span>
+                  <span className="street">{street(home)}</span>
+                  <span className="quiet">{factsOf(home)}</span>
+                  <Fit checks={checks} />
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, r) => (
+              <tr key={r}>
+                <th scope="row">
+                  {row.label}
+                  {row.importance === 'must' && <span className="must">must-have</span>}
+                </th>
+                {data.homes.map(({ home, checks }) => {
+                  const c = checks[r]!;
+                  return (
+                    <td key={home.id}>
+                      <StatusIcon status={c.status} /> <span className="quiet">{c.evidence}</span>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function Root() {
+  const [data, setData] = useState<ViewData | null>(null);
+  const [comparison, setComparison] = useState<ViewData | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const { app, error } = useApp({
+    appInfo: { name: 'homiegpt', version: '0.1.0' },
+    capabilities: {},
+    onAppCreated: (created) => {
+      created.ontoolresult = (result) => {
+        const view = result.isError ? null : readView(result.structuredContent);
+        setComparison(null);
+        setData(view);
+        setProblem(view ? null : "These homes couldn't be shown. The answer is in the chat.");
+      };
+    },
+  });
+  useHostStyles(app, app?.getHostContext());
+
+  if (error || problem) return <p className="empty">{problem ?? "The cards couldn't connect to the chat."}</p>;
+  if (!app || !data) return <p className="empty" aria-busy="true">Finding homes…</p>;
+
+  const compare = async (ids: string[]): Promise<string | null> => {
+    try {
+      const result = await app.callServerTool({ name: 'compare_homes', arguments: { search_id: data.search_id, home_ids: ids } });
+      const view = result.isError ? null : readView(result.structuredContent);
+      if (!view) return "Couldn't compare. Ask for it in the chat.";
+      setComparison(view);
+      return null;
+    } catch {
+      return "Couldn't compare. Ask for it in the chat.";
+    }
+  };
+  const shown = comparison ?? data;
+  return (
+    <main>
+      <div className="top">
+        <h1>{shown.title}</h1>
+        <p className="quiet">
+          {shown.view === 'comparison' ? `Comparing ${shown.homes.length} homes` : `${shown.homes.length} of ${shown.total_matches} matches`}
+        </p>
+      </div>
+      {shown.sample && <p className="sample">Sample data. These homes are invented and not for sale.</p>}
+      {shown.notes.map((n) => (
+        <p className="quiet note" key={n}>
+          {n}
+        </p>
+      ))}
+      <div hidden={shown.view === 'comparison'}>{data.view === 'results' && <Results key={data.search_id} data={data} app={app} onCompare={compare} />}</div>
+      {shown.view === 'comparison' && <Comparison data={shown} onBack={comparison ? () => setComparison(null) : null} />}
+    </main>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <Root />
+  </StrictMode>,
+);

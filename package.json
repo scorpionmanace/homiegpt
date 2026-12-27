@@ -20,7 +20,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "vite build && vite build --mode demo && tsc -p tsconfig.build.json",
+    "smoke": "tsx scripts/smoke.ts",
+    "start": "node dist/server/cli.js --http",
+    "dev": "tsx src/server/cli.ts --http",
+    "test:e2e": "npm run build && playwright test"
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",
@@ -40,6 +44,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vite-plugin-singlefile": "^2.3.4",

@@ -1,0 +1,7 @@
+{
+  "name": "homiegpt",
+  "version": "0.1.0",
+  "mcpServers": {
+    "homiegpt": { "command": "node", "args": ["${extensionPath}${/}dist${/}server${/}cli.js"] }
+  }
+}
