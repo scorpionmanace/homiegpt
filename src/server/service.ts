@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { asStated, evaluate, unavailable } from '../core/criteria.js';
+import { evaluate, unavailable } from '../core/criteria.js';
 import { asksAboutResidents, FAIR_HOUSING_MESSAGE } from '../core/fair-housing.js';
 import { rank } from '../core/rank.js';
 import { rankHomes, type RankedResult } from '../core/search.js';
+import { asStated } from '../core/stated.js';
 import { exclusionText, homeFacts, homeText, questionsFor, score } from '../core/text.js';
 import { criterionSchema, LISTING_TYPES, PROPERTY_TYPES, type Check, type Criterion, type EvaluatedHome, type Home, type Services } from '../core/types.js';
 import { describeArea, UserFacingError, type ListingProvider } from '../providers/listings.js';

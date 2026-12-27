@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { asStated, evaluate, formatField } from '../../src/core/criteria.js';
+import { evaluate, formatField } from '../../src/core/criteria.js';
 import { criterionSchema, type Criterion, type FloodZone } from '../../src/core/types.js';
 import { home, maxPrice, services } from '../helpers.js';
 
@@ -110,26 +110,6 @@ describe('distance to an address', () => {
     expect(await only({}, c, geocoder(async () => { throw new Error('down'); }))).toMatchObject({ status: 'unknown', source: 'g' });
     log.mockRestore();
   });
-});
-
-describe('asStated', () => {
-  const sent = (label: string, more: Partial<Criterion> = {}): Criterion => ({ label, kind: 'commute', to_address: '2795 Augustine Dr', max_minutes: 5, importance: 'must', ...more });
-  it.each([
-    ['Within 1.5 miles of Amazon', 1.5],
-    ['2-mile radius of work', 2],
-    ['.5 mi from the station', 0.5],
-  ])('checks miles when the user said "%s"', (label, max_miles) => {
-    expect(asStated(sent(label))).toEqual({ label, kind: 'distance', to_address: '2795 Augustine Dr', max_miles, importance: 'must' });
-    expect(asStated(sent(label, { kind: 'unverifiable' })).kind).toBe('distance');
-  });
-  it.each([
-    sent('35 minutes to Palo Alto'),
-    sent('30 min or 20 miles to work'),
-    sent('Close to work'),
-    sent('Within 500 miles'),
-    sent('1 mile from a lake', { kind: 'unverifiable', to_address: undefined }),
-    sent('Shop within 1 mile', { kind: 'near_place', category: 'supermarket', max_miles: 1 }),
-  ])('leaves other needs alone: $label', (c) => expect(asStated(c)).toBe(c));
 });
 
 describe('commute', () => {
