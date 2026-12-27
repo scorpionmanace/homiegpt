@@ -62,6 +62,7 @@ Prices and sizes come from the listing page as the assistant read it, and **Deta
 | --- | --- |
 | Price, bedrooms, size, type, HOA fee | The listing, read by the assistant |
 | Drive time to anywhere | OSRM |
+| Miles to a particular address, such as your office | Address lookup, in a straight line |
 | Shops, parks, schools, transit, gyms, pharmacies | © OpenStreetMap contributors, through public Overpass servers |
 | Flood zone | FEMA National Flood Hazard Layer |
 | Fire hazard zone (California) | CAL FIRE Fire Hazard Severity Zones |

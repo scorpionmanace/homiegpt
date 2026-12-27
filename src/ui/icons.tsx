@@ -28,7 +28,7 @@ const PATHS: Record<string, string> = {
   chevron: 'M5.5 8l4.5 4.5L14.5 8',
 };
 const SAME: Record<string, string> = {
-  hoa_fee: 'price', lot_square_feet: 'square_feet', days_on_market: 'year_built', property_type: 'home', garage: 'commute', fireplace: 'fire_zone', pharmacy: 'medical', hospital: 'medical',
+  distance: 'map', hoa_fee: 'price', lot_square_feet: 'square_feet', days_on_market: 'year_built', property_type: 'home', garage: 'commute', fireplace: 'fire_zone', pharmacy: 'medical', hospital: 'medical',
 };
 
 export function Icon({ name }: { name: string }): ReactNode {

@@ -13,6 +13,7 @@ Each use case names the tools it exercises and the test that covers it.
 | U7 | "Tell me more about the second one" | All facts, checks and questions to ask | `get_home_details` |
 | U8 | "Is 123 Main St any good for me?" | The same checks on one address, with availability marked as not confirmed | `check_homes` |
 | U10 | "Find me a 3-bed in San Jose near groceries with lots of light", with no listing key | The assistant finds real homes on the web, then the server verifies them and shows cards | web search, `check_homes` |
+| U11 | "A 3-bed rental within 1.5 miles of my office, flood and fire safe" | Miles from each home to that address. When every home is too far, the assistant says so and names no best fit | web search, `check_homes` |
 | U9 | "Find a neighborhood with people like me" | A clear refusal, and objective criteria offered instead | none |
 
 ## A good first conversation

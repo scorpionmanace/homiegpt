@@ -23,7 +23,7 @@ export interface RankedResult {
 const missesAMust = (e: EvaluatedHome) => e.checks.some((c) => c.importance === 'must' && c.status === 'missed');
 
 /** Cheapest first. Homes that miss a must-have drop out before the next stage costs anything. */
-const STAGES: Criterion['kind'][][] = [['listing_field', 'feature', 'unverifiable'], ['near_place'], ['commute'], ['flood_zone', 'fire_zone']];
+const STAGES: Criterion['kind'][][] = [['listing_field', 'feature', 'unverifiable'], ['near_place', 'distance'], ['commute'], ['flood_zone', 'fire_zone']];
 
 interface Candidate {
   home: Home;

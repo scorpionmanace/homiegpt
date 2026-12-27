@@ -1,4 +1,4 @@
-import { boxAround, groupNearby, nearest } from './geo.js';
+import { boxAround, groupNearby, milesBetween, nearest } from './geo.js';
 import type { Check, Criterion, EvaluatedHome, FireZone, FloodZone, Home, ListingField, NumericField, Place, Services } from './types.js';
 
 type Verdict = Pick<Check, 'status' | 'evidence' | 'source' | 'question' | 'value' | 'short'>;
@@ -94,6 +94,17 @@ function checkFeature(home: Home, c: Criterion): Verdict {
 
 const all = (homes: Home[], verdict: Verdict): Verdict[] => homes.map(() => verdict);
 
+/** Judged as shown, to a tenth of a mile, so a card never says "1.5 mi" and misses a limit of 1.5. */
+function judgeMiles(miles: number, to: string, limit: number): Unsourced {
+  const shown = miles.toFixed(1);
+  return {
+    status: Number(shown) <= limit || miles <= limit ? 'met' : 'missed',
+    evidence: `${shown} miles to ${to}, in a straight line (limit: ${limit})`,
+    short: `${shown} mi`,
+    value: miles,
+  };
+}
+
 async function checkNearPlace(homes: Home[], c: Criterion, services: Services): Promise<Verdict[]> {
   const { source } = services.places;
   const name = CATEGORY_NAMES[c.category!];
@@ -110,14 +121,16 @@ async function checkNearPlace(homes: Home[], c: Criterion, services: Services): 
     if (!Array.isArray(places)) return { ...places, source };
     const hit = nearest(home, places);
     if (!hit) return { status: 'missed', evidence: `No ${name} mapped within ${c.max_miles} miles`, short: 'None near', source };
-    return {
-      status: hit.miles <= c.max_miles! ? 'met' : 'missed',
-      evidence: `${hit.miles.toFixed(1)} miles to ${hit.place.name}, in a straight line (limit: ${c.max_miles})`,
-      source,
-      short: `${hit.miles.toFixed(1)} mi`,
-      value: hit.miles,
-    };
+    return { ...judgeMiles(hit.miles, hit.place.name, c.max_miles!), source };
   });
+}
+
+async function checkDistance(homes: Home[], c: Criterion, { geocoder }: Services): Promise<Verdict[]> {
+  const { source } = geocoder;
+  const to = await geocoder.locate(c.to_address!);
+  if (!to) return all(homes, { status: 'unknown', evidence: `Couldn't find "${c.to_address}"`, source });
+  const name = to.precision === 'area' ? `the center of ${to.matched}` : to.matched;
+  return homes.map((home) => ({ ...judgeMiles(milesBetween(home, to), name, c.max_miles!), source }));
 }
 
 async function checkCommute(homes: Home[], c: Criterion, services: Services): Promise<Verdict[]> {
@@ -190,6 +203,10 @@ async function verdictsFor(homes: Home[], c: Criterion, services: Services): Pro
     }
     case 'near_place':
       return checkNearPlace(homes, c, services);
+    case 'distance':
+      return checkDistance(homes, c, services).catch((error: unknown) =>
+        all(homes, { ...unavailable(services.geocoder.source, error), source: services.geocoder.source }),
+      );
     case 'commute':
       return checkCommute(homes, c, services).catch((error: unknown) =>
         all(homes, { ...unavailable(services.routing.source, error), source: services.routing.source }),

@@ -89,7 +89,10 @@ function guidance(homes: EvaluatedHome[]): string {
     return onScreen('No needs were given, so nothing was compared. Say what stands out, then ask what matters most to them.');
   }
   if (!homes.some((e) => e.checks.some((c) => c.status === 'met'))) {
-    return onScreen("Nothing could be confirmed for these homes. Say so and don't name a best fit. Say what the listings claim, if anything, then ask for one need that can be checked: budget, bedrooms, commute, places nearby, flood or fire zones.");
+    return onScreen("Nothing could be confirmed for these homes. Say so and don't name a best fit. Say what the listings claim, if anything, then ask for one need that can be checked: budget, bedrooms, commute, distance to an address, places nearby, flood or fire zones.");
+  }
+  if (homes.every((e) => e.checks.some((c) => c.importance === 'must' && c.status === 'missed'))) {
+    return onScreen("no home meets every must-have, so say that first and don't call any of them the best fit. Name the closest one and the must-have it misses, then offer to look for others or relax that need.");
   }
   return onScreen('the best fit and why, the main trade-off, and one question.');
 }
@@ -213,8 +216,8 @@ export class HomeService {
     const found = [...new Map(input.homes.map((h) => [homeId(h.address), h])).values()];
     const started = Date.now();
     const services = withDeadline(this.services, DEADLINE_MS);
-    // Look up commute destinations meanwhile. The commute check asks again and gets the same answer without waiting.
-    for (const c of input.criteria) if (c.kind === 'commute') void services.geocoder.locate(c.to_address!).catch(() => undefined);
+    // Look up destinations meanwhile. The commute and distance checks ask again and gets the same answer without waiting.
+    for (const c of input.criteria) if (c.to_address) void services.geocoder.locate(c.to_address).catch(() => undefined);
     const located = await Promise.all(found.map((h) => this.locate(h, services)));
     const homes = located.flatMap((l) => ('home' in l ? [l.home] : []));
     const notes = located.flatMap((l) => ('problem' in l ? [l.problem] : []));

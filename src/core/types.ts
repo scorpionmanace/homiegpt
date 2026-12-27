@@ -47,11 +47,11 @@ export type ListingType = (typeof LISTING_TYPES)[number];
  */
 export const criterionSchema = z
   .object({
-    label: z.string().min(1).max(120).describe("The need in the user's own words, for example 'Walk to groceries'"),
+    label: z.string().min(1).max(120).describe("The need in the user's own words, kept short, for example 'Walk to groceries' or '1.5 miles from work'"),
     kind: z
-      .enum(['listing_field', 'feature', 'near_place', 'commute', 'flood_zone', 'fire_zone', 'unverifiable'])
+      .enum(['listing_field', 'feature', 'near_place', 'distance', 'commute', 'flood_zone', 'fire_zone', 'unverifiable'])
       .describe(
-        "How to check it. fire_zone covers California only. Use 'unverifiable' for anything the other kinds can't check, such as natural light or noise. Never drop a need.",
+        "How to check it. near_place: miles to the nearest place of one type, such as a supermarket. distance: miles to one particular address or landmark, such as an office. commute: minutes' drive to one. fire_zone covers California only. Use 'unverifiable' for anything the other kinds can't check, such as natural light or noise. Never drop a need.",
       ),
     importance: z.enum(['must', 'nice']).describe("'must' only for a firm limit the user stated, such as a budget or number of bedrooms. 'nice' for softer words: near, close to, lots of, ideally"),
     field: z.enum(LISTING_FIELDS).optional().describe('For listing_field'),
@@ -60,8 +60,8 @@ export const criterionSchema = z
     one_of: z.array(z.enum(PROPERTY_TYPES)).min(1).optional().describe('For listing_field with field property_type'),
     feature: z.enum(FEATURES).optional().describe('For feature'),
     category: z.enum(PLACE_CATEGORIES).optional().describe('For near_place'),
-    max_miles: z.number().positive().max(25).optional().describe('For near_place: straight-line miles. A short walk is about 0.5'),
-    to_address: z.string().min(3).max(200).optional().describe('For commute: destination address or city'),
+    max_miles: z.number().positive().max(100).optional().describe('For near_place (up to 25) and distance (up to 100): straight-line miles. A short walk is about 0.5'),
+    to_address: z.string().min(3).max(200).optional().describe('For distance and commute: the destination. Give the full street address with city and state. If the user names a business or building, look its address up first'),
     max_minutes: z.number().positive().max(240).optional().describe('For commute: longest one-way drive'),
     question: z.string().max(300).optional().describe('For unverifiable: a question the user could ask the agent'),
   })
@@ -77,6 +77,8 @@ export const criterionSchema = z
     }
     if (c.kind === 'feature') need(c.feature !== undefined, 'feature needs a feature name');
     if (c.kind === 'near_place') need(!!c.category && c.max_miles !== undefined, 'near_place needs category and max_miles');
+    if (c.kind === 'near_place') need((c.max_miles ?? 0) <= 25, 'near_place looks up to 25 miles around');
+    if (c.kind === 'distance') need(!!c.to_address && c.max_miles !== undefined, 'distance needs to_address and max_miles');
     if (c.kind === 'commute') need(!!c.to_address && c.max_minutes !== undefined, 'commute needs to_address and max_minutes');
   });
 export type Criterion = z.infer<typeof criterionSchema>;
@@ -147,11 +149,12 @@ export interface Located extends Point {
   city: string;
   state: string;
   zip: string;
-  /** 'area' is a city, ZIP or street: fine as a commute destination, but not a home. */
+  /** 'area' is a city, ZIP or street: fine as a destination, but not a home. */
   precision: 'address' | 'area';
 }
 
 export interface Geocoder {
+  readonly source: string;
   locate(address: string): Promise<Located | null>;
 }
 export interface PlacesService {
