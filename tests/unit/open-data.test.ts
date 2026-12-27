@@ -2,7 +2,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { FemaFlood, floodRisk, OpenGeocoder, OsrmRouting, OverpassPlaces } from '../../src/providers/open-data.js';
+import { CalFireZones, FemaFlood, floodRisk, OpenGeocoder, OsrmRouting, OverpassPlaces } from '../../src/providers/open-data.js';
 import { FileStore } from '../../src/providers/store.js';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -115,6 +115,37 @@ describe('FemaFlood', () => {
   });
   it('separates "not mapped" from "failed"', async () => {
     expect(await new FemaFlood(store, mock({ features: [] })).zone(p)).toBeNull();
-    await expect(new FemaFlood(store, mock({ error: { code: 500 } })).zone({ lat: 1, lng: 1 })).rejects.toThrow('FEMA');
+    await expect(new FemaFlood(store, mock({ error: { code: 500 } })).zone({ lat: 1, lng: 1 })).rejects.toThrow('fema');
+  });
+});
+
+describe('CalFireZones', () => {
+  const p = { lat: 37, lng: -122, state: 'CA' };
+  const maps = (local: object, state: object) => {
+    const spy = vi.fn(async (url: string) => Response.json(url.includes('LRA25') ? local : state));
+    return Object.assign(spy as unknown as typeof fetch, { spy });
+  };
+  const zones = (...names: string[]) => ({ features: names.map((FHSZ_Description) => ({ attributes: { FHSZ_Description } })) });
+  it('takes the worst zone from the city and state maps, and caches it', async () => {
+    const f = maps(zones('Moderate'), zones('Very High'));
+    const fire = new CalFireZones(store, f);
+    expect(await fire.zone(p)).toBe('Very High');
+    await fire.zone(p);
+    expect(f.spy).toHaveBeenCalledTimes(2);
+  });
+  it('tells rated and safe apart from never rated', async () => {
+    // Answers seen on the live maps: downtown San Jose, then Yosemite Valley.
+    expect(await new CalFireZones(store, maps(zones('NonWildland'), zones())).zone(p)).toBe('none');
+    expect(await new CalFireZones(store, maps(zones(), zones())).zone({ ...p, lat: 3 })).toBe('unmapped');
+    expect(await new CalFireZones(store, maps(zones('NonWildland'), zones('High'))).zone({ ...p, lat: 4 })).toBe('High');
+  });
+  it('fails, rather than guess, when a map errors or uses a new name', async () => {
+    await expect(new CalFireZones(store, maps(zones(), { error: {} })).zone({ ...p, lat: 1 })).rejects.toThrow('error');
+    await expect(new CalFireZones(store, maps(zones('Extreme'), zones())).zone({ ...p, lat: 2 })).rejects.toThrow('Unfamiliar');
+  });
+  it('does not call out for homes outside California', async () => {
+    const f = maps(zones(), zones());
+    expect(await new CalFireZones(store, f).zone({ ...p, state: 'TX' })).toBeNull();
+    expect(f.spy).not.toHaveBeenCalled();
   });
 });

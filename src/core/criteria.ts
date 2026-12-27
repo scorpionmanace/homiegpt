@@ -1,5 +1,5 @@
 import { boxAround, nearest } from './geo.js';
-import type { Check, Criterion, EvaluatedHome, FloodZone, Home, ListingField, NumericField, Services } from './types.js';
+import type { Check, Criterion, EvaluatedHome, FireZone, FloodZone, Home, ListingField, NumericField, Services } from './types.js';
 
 type Verdict = Pick<Check, 'status' | 'evidence' | 'source' | 'question' | 'value' | 'short'>;
 
@@ -134,19 +134,28 @@ const FLOOD_VERDICTS: Record<FloodZone['risk'], (zone: string) => Omit<Verdict, 
   undetermined: (zone) => ({ status: 'unknown', evidence: `Flood zone ${zone}: FEMA hasn't determined the risk`, short: 'Not studied' }),
 };
 
-async function checkFlood(homes: Home[], services: Services): Promise<Verdict[]> {
-  const { source } = services.flood;
+type Unsourced = Omit<Verdict, 'source'>;
+
+const floodVerdict = (z: FloodZone | null): Unsourced =>
+  z ? FLOOD_VERDICTS[z.risk](z.zone) : { status: 'unknown', evidence: 'Not covered by a flood map' };
+
+/** The state rates how hazardous an area is. It isn't a forecast for one home, so the wording stays with the zone. */
+function fireVerdict(zone: FireZone | null): Unsourced {
+  if (zone === null) return { status: 'unknown', evidence: 'Fire zones are only checked in California' };
+  if (zone === 'unmapped') return { status: 'unknown', evidence: "Not covered by the state's fire maps, which leave out federal land" };
+  if (zone === 'none') return { status: 'met', evidence: "Outside California's fire hazard zones", short: 'No zone' };
+  return { status: zone === 'Moderate' ? 'met' : 'missed', evidence: `${zone} fire hazard zone`, short: zone };
+}
+
+/** Hazard maps take one request per home, so ask for a few at a time. */
+async function checkZones<T>(homes: Home[], service: { source: string; zone: (home: Home) => Promise<T> }, judge: (zone: T) => Unsourced): Promise<Verdict[]> {
   const verdicts: Verdict[] = [];
   const batch = 5;
   for (let i = 0; i < homes.length; i += batch) {
-    const zones = await Promise.all(
-      homes.slice(i, i + batch).map((h) => services.flood.zone(h).catch(() => 'failed' as const)),
+    const checks = homes.slice(i, i + batch).map((h) =>
+      service.zone(h).then(judge, (): Unsourced => ({ status: 'unknown', evidence: UNAVAILABLE })),
     );
-    for (const z of zones) {
-      if (z === 'failed') verdicts.push({ status: 'unknown', evidence: UNAVAILABLE, source });
-      else if (z === null) verdicts.push({ status: 'unknown', evidence: 'Not covered by a flood map', source });
-      else verdicts.push({ ...FLOOD_VERDICTS[z.risk](z.zone), source });
-    }
+    verdicts.push(...(await Promise.all(checks)).map((v) => ({ ...v, source: service.source })));
   }
   return verdicts;
 }
@@ -172,7 +181,9 @@ async function verdictsFor(homes: Home[], c: Criterion, services: Services): Pro
         all(homes, { status: 'unknown', evidence: UNAVAILABLE, source: services.routing.source }),
       );
     case 'flood_zone':
-      return checkFlood(homes, services);
+      return checkZones(homes, services.flood, floodVerdict);
+    case 'fire_zone':
+      return checkZones(homes, services.fire, fireVerdict);
   }
 }
 

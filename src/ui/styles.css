@@ -60,7 +60,6 @@ h2, .street { font-size: 14px; font-weight: 600; }
 
 .pick { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
 .pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--met); }
-thead button { font: inherit; cursor: pointer; }
 button { font: inherit; cursor: pointer; }
 .details { align-self: start; display: flex; align-items: center; gap: 4px; min-height: 32px; padding: 0; border: 0; background: none; color: var(--ink); }
 .details.open .topic { transform: rotate(180deg); }

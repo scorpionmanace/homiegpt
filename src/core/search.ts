@@ -2,8 +2,8 @@ import { evaluate } from './criteria.js';
 import { compareHomes, rank } from './rank.js';
 import type { Check, Criterion, EvaluatedHome, Home, Services } from './types.js';
 
-/** Flood zones need one request per home, so they run on at most this many. */
-export const FLOOD_CHECK_LIMIT = 50;
+/** Flood and fire zones need one request per home, so they run on at most this many. */
+export const ZONE_CHECK_LIMIT = 50;
 
 export interface Exclusion {
   label: string;
@@ -23,7 +23,7 @@ export interface RankedResult {
 const missesAMust = (e: EvaluatedHome) => e.checks.some((c) => c.importance === 'must' && c.status === 'missed');
 
 /** Cheapest first. Homes that miss a must-have drop out before the next stage costs anything. */
-const STAGES: Criterion['kind'][][] = [['listing_field', 'feature', 'unverifiable'], ['near_place'], ['commute'], ['flood_zone']];
+const STAGES: Criterion['kind'][][] = [['listing_field', 'feature', 'unverifiable'], ['near_place'], ['commute'], ['flood_zone', 'fire_zone']];
 
 interface Candidate {
   home: Home;
@@ -54,20 +54,20 @@ export async function rankHomes(homes: Home[], criteria: Criterion[], services: 
     if (columns.length === 0 || alive.length === 0) continue;
     alive.sort((a, b) => compareHomes(settle(a), settle(b)));
 
-    const isFlood = kinds[0] === 'flood_zone';
-    const checked = isFlood ? alive.slice(0, FLOOD_CHECK_LIMIT) : alive;
+    const isZones = kinds[0] === 'flood_zone';
+    const checked = isZones ? alive.slice(0, ZONE_CHECK_LIMIT) : alive;
     const results = await evaluate(checked.map((c) => c.home), columns.map((i) => criteria[i]!), services);
     results.forEach((r, row) => columns.forEach((i, col) => (checked[row]!.checks[i] = r.checks[col])));
 
     // Homes past the limit stay in the results, marked as not checked.
     for (const c of alive.slice(checked.length)) {
       for (const i of columns) {
-        const { label, importance } = criteria[i]!;
-        c.checks[i] = { label, importance, status: 'unknown', evidence: `Not checked: only the best ${FLOOD_CHECK_LIMIT} homes were`, source: services.flood.source };
+        const { label, importance, kind } = criteria[i]!;
+        c.checks[i] = { label, importance, status: 'unknown', evidence: `Not checked: only the best ${ZONE_CHECK_LIMIT} homes were`, source: services[kind === 'fire_zone' ? 'fire' : 'flood'].source };
       }
     }
     if (checked.length < alive.length) {
-      notes.push(`Checked flood risk for the best ${FLOOD_CHECK_LIMIT} of ${alive.length} homes. Narrow the search to cover the rest.`);
+      notes.push(`Checked hazard zones for the best ${ZONE_CHECK_LIMIT} of ${alive.length} homes. Narrow the search to cover the rest.`);
     }
     excluded.push(...alive.filter((c) => missesAMust(settle(c))));
     alive = alive.filter((c) => !missesAMust(settle(c)));

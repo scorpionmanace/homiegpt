@@ -95,7 +95,7 @@ export function createServer(service: HomeService, uiHtml: string, hasListings =
     {
       title: 'Check homes',
       description:
-        "Verify up to six real homes against the user's needs and display them as cards, best fit first: drive time, nearby places and flood risk are checked, and listing claims are labelled as claims. Use it for homes found on the web, or an address or listing the user gives you.",
+        "Verify up to six real homes against the user's needs and display them as cards, best fit first: drive time, nearby places, flood zones and California fire hazard zones are checked, and listing claims are labelled as claims. Use it for homes found on the web, or an address or listing the user gives you.",
       inputSchema: checkInput,
       annotations: readOnly,
       _meta: ui,

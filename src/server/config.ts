@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { FemaFlood, OpenGeocoder, OsrmRouting, OverpassPlaces } from '../providers/open-data.js';
+import { CalFireZones, FemaFlood, OpenGeocoder, OsrmRouting, OverpassPlaces } from '../providers/open-data.js';
 import { NoListings } from '../providers/listings.js';
 import { RentCastProvider } from '../providers/rentcast.js';
 import { SampleListings, sampleServices } from '../providers/sample.js';
@@ -36,6 +36,7 @@ export function createService(env: Env): { service: HomeService; mode: Mode } {
     places: new OverpassPlaces(store),
     routing: new OsrmRouting(store),
     flood: new FemaFlood(store),
+    fire: new CalFireZones(store),
   };
   const apiKey = env.RENTCAST_API_KEY;
   if (!apiKey) return { service: new HomeService(new NoListings(), services, searches), mode: 'check-only' };
