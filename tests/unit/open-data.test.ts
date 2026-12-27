@@ -70,6 +70,33 @@ describe('OverpassPlaces', () => {
     const f = mock({ elements: [], remark: 'runtime error: Query timed out' });
     await expect(new OverpassPlaces(store, f).find('park', box)).rejects.toThrow('timed out');
   });
+  const answer = (reply: (host: string) => Response) => {
+    const hosts: string[] = [];
+    const f = (async (u: string) => { const { host } = new URL(u); hosts.push(host); return reply(host); }) as unknown as typeof fetch;
+    return { f, hosts };
+  };
+  it('asks the next server when one refuses, and never the community-only one', async () => {
+    const { f, hosts } = answer((host) => { if (host.startsWith('ovp')) throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }); return json({ elements: [{ lat: 1, lon: 2 }] }); });
+    expect(await new OverpassPlaces(store, f).find('gym', box)).toHaveLength(1);
+    expect(hosts).toEqual(['ovp.dresel.systems', 'overpass.private.coffee']);
+  });
+  it('says what every server answered when all fail', async () => {
+    const { f } = answer((host) => { if (host.startsWith('ovp')) throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }); return json({}, 502); });
+    await expect(new OverpassPlaces(store, f).find('gym', { ...box, south: 36 })).rejects.toThrow('ovp.dresel.systems: fetch failed (ECONNREFUSED); overpass.private.coffee: overpass.private.coffee returned 502');
+  });
+  it('skips the North America server for Hawaii, where it would wrongly find nothing', async () => {
+    const { f, hosts } = answer(() => json({ elements: [] }));
+    await new OverpassPlaces(store, f).find('gym', { south: 21.2, west: -157.9, north: 21.4, east: -157.7 });
+    expect(hosts).toEqual(['overpass.private.coffee']);
+  });
+  it('keeps to four queries at once', async () => {
+    let running = 0;
+    let most = 0;
+    const f = (async () => { most = Math.max(most, ++running); await new Promise((r) => setTimeout(r, 5)); running--; return json({ elements: [] }); }) as unknown as typeof fetch;
+    const p = new OverpassPlaces(store, f);
+    await Promise.all(Array.from({ length: 9 }, (_, i) => p.find('cafe', { ...box, south: 30 + i / 10, north: 31 + i / 10 })));
+    expect(most).toBe(4);
+  });
   it('fails loudly on an error status', async () => {
     await expect(new OverpassPlaces(store, (async () => json({}, 504)) as typeof fetch).find('park', box)).rejects.toThrow('504');
   });

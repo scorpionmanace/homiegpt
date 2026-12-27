@@ -96,13 +96,50 @@ interface OverpassResponse {
   remark?: string;
 }
 
+/**
+ * Public Overpass servers whose published policy allows apps, in the order we try them. The best-known one,
+ * overpass-api.de, is left out: it is meant for the OpenStreetMap community, and it refuses some hosts.
+ */
+const OVERPASS_SERVERS: { url: string; covers: (box: BoundingBox) => boolean }[] = [
+  // North America only. It would answer "nothing there" for Hawaii and Puerto Rico, which lie south of 24 degrees.
+  { url: 'https://ovp.dresel.systems/api-na/interpreter', covers: (box) => box.south > 24 },
+  { url: 'https://overpass.private.coffee/api/interpreter', covers: () => true },
+];
+/** The strictest of the servers allows four queries at once. */
+const OVERPASS_LANES = 4;
+
 export class OverpassPlaces implements PlacesService {
   readonly source = 'OpenStreetMap';
+  private readonly lanes: Promise<unknown>[] = Array.from({ length: OVERPASS_LANES }, () => Promise.resolve());
+  private next = 0;
   constructor(
     private readonly store: FileStore,
     private readonly doFetch: Fetch = fetch,
-    private readonly url = 'https://overpass-api.de/api/interpreter',
   ) {}
+
+  /** Tries each server in turn. Fails only when all of them do, and says what each one answered. */
+  private async query(query: string, box: BoundingBox): Promise<OverpassResponse> {
+    const problems: string[] = [];
+    for (const { url } of OVERPASS_SERVERS.filter((s) => s.covers(box))) {
+      try {
+        const data = await getJson<OverpassResponse>(this.doFetch, url, { method: 'POST', body: new URLSearchParams({ data: query }) }, 12_000);
+        // Overpass reports a timeout with status 200, an empty list and a remark.
+        if (data.remark) throw new Error(data.remark);
+        return data;
+      } catch (error) {
+        const { message, cause } = error as Error & { cause?: { code?: string } };
+        problems.push(`${new URL(url).host}: ${message}${cause?.code ? ` (${cause.code})` : ''}`);
+      }
+    }
+    throw new Error(problems.join('; '));
+  }
+
+  private inLane<T>(work: () => Promise<T>): Promise<T> {
+    const lane = this.next++ % OVERPASS_LANES;
+    const result = this.lanes[lane]!.then(work);
+    this.lanes[lane] = result.catch(() => undefined);
+    return result;
+  }
 
   async find(category: PlaceCategory, box: BoundingBox): Promise<Place[]> {
     // Snap outward to a 0.05 degree grid so similar searches share one cached answer.
@@ -112,15 +149,7 @@ export class OverpassPlaces implements PlacesService {
     const key = `places:${category}:${area}`;
     const cached = await this.store.get<Place[]>(key, 30 * 24 * HOUR);
     if (cached) return cached;
-    const query = `[out:json][timeout:20];nwr${OSM_FILTERS[category]}(${area});out center;`;
-    const data = await getJson<OverpassResponse>(
-      this.doFetch,
-      this.url,
-      { method: 'POST', body: new URLSearchParams({ data: query }) },
-      25_000,
-    );
-    // Overpass reports a timeout with status 200, an empty list and a remark.
-    if (data.remark) throw new Error(`Overpass: ${data.remark}`);
+    const data = await this.inLane(() => this.query(`[out:json][timeout:10];nwr${OSM_FILTERS[category]}(${area});out center;`, box));
     const places = data.elements.flatMap((e): Place[] => {
       const lat = e.lat ?? e.center?.lat;
       const lng = e.lon ?? e.center?.lon;
