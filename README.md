@@ -1,8 +1,8 @@
-# homiegpt
+# HomieGPT
 
-**ChatGPT finds homes. homiegpt tells you which ones really fit.**
+**ChatGPT finds homes. HomieGPT tells you which ones really fit.**
 
-Say what you need in your own words. homiegpt checks every home against every need, ranks them, and shows how it knows. It works in ChatGPT, and any assistant that supports [MCP](https://modelcontextprotocol.io) can connect to it.
+Say what you need in your own words. HomieGPT checks every home against every need, ranks them, and shows how it knows. It works in ChatGPT, and any assistant that supports [MCP](https://modelcontextprotocol.io) can connect to it.
 
 > "A 3-bed in San Jose under $1.6M, 35 minutes from Palo Alto, near a supermarket, with lots of light."
 
@@ -31,7 +31,7 @@ Say what you need in your own words. homiegpt checks every home against every ne
 sequenceDiagram
   actor You
   participant A as ChatGPT
-  participant H as homiegpt
+  participant H as HomieGPT
   participant D as Public data
   You->>A: Describe the home you want
   A->>A: Search the web for real listings
@@ -100,7 +100,7 @@ npm run build
 npm start
 ```
 
-The server is now at http://localhost:8787/mcp. The assistant searches the web for homes and passes them to homiegpt to check.
+The server is now at http://localhost:8787/mcp. The assistant searches the web for homes and passes them to HomieGPT to check.
 
 To see the cards without an assistant, run `npm run demo` instead and open http://localhost:8787. The demo works offline on **invented homes and maps**, labelled as such.
 
@@ -125,11 +125,12 @@ Tried by hand in ChatGPT so far. Claude and Gemini use the same server but haven
 
 ## Add listings (optional)
 
-Set `RENTCAST_API_KEY` (see `.env.example`) to let homiegpt search listings itself. Requests stop at `RENTCAST_MONTHLY_LIMIT`. This path has only been tested with made-up responses, not yet with a live key.
+Set `RENTCAST_API_KEY` (see `.env.example`) to let HomieGPT search listings itself. Requests stop at `RENTCAST_MONTHLY_LIMIT`. This path has only been tested with made-up responses, not yet with a live key.
 
 ## Tests
 
 ```bash
+npm run lint             # code rules, including accessibility
 npm test                 # unit and integration
 npm run test:coverage    # the same, with coverage limits
 npx playwright install chromium && npm run test:e2e
@@ -142,6 +143,15 @@ The end-to-end tests run the cards in a real browser and scan them for accessibi
 
 [Requirements](docs/requirements.md) · [Use cases](docs/use-cases.md) · [Architecture](docs/architecture.md) · [Tasks](docs/tasks.md) · [Testing](docs/testing.md) · [Hosting](docs/hosting.md)
 
+## Privacy
+
+- **No accounts and no tracking.** The server counts requests by network address for its rate limits, in memory and for a minute at a time. For ChatGPT that is OpenAI's address, not yours.
+- **What leaves the server:** each home's address, and the address or city you want to commute to, go to the address services above. Coordinates go to the drive-time, flood and fire services, and a wider area around the homes goes to the places service. These requests come from the server, not from you.
+- **What is kept:** answers from those services are saved and reused for up to 90 days, and a set of checked homes for 7 days. On a free host, both are gone each time it sleeps.
+- **What is logged:** timings and failures, not addresses.
+
+Your assistant has its own privacy rules for what you type in the chat.
+
 ## Known limits
 
 - No photos on the cards. RentCast has none, and listing sites' photos aren't ours to reuse.
@@ -150,6 +160,7 @@ The end-to-end tests run the cards in a real browser and scan them for accessibi
 - Fire zones cover California only, without federal land. They rate the area, not one home or its insurance, and a city may have adopted a stricter map.
 - No school ratings. Distance to a school works; the 1–10 scores on listing sites are licensed data.
 - Prices, sizes and quotes are what the assistant read on the listing page. The server can't confirm them.
+- The first request to a free host takes about a minute if the server was asleep.
 - The public map services have usage limits, so a hosted server allows 30 checks a minute in total. A wide release would need its own map services and a sign-in.
 - One server instance at a time: the cache is on disk.
 

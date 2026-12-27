@@ -59,7 +59,7 @@ See [requirements.md](requirements.md).
 
 ## 5. Design decisions
 
-**The assistant finds, the server verifies.** Assistants can already search the web and read listing text and photos. They can't reliably work out commute times, distances or flood zones. `check_homes` joins the two, so homiegpt is useful without a listing feed. `search_homes` and `show_homes` appear only when there is one.
+**The assistant finds, the server verifies.** Assistants can already search the web and read listing text and photos. They can't reliably work out commute times, distances or flood zones. `check_homes` joins the two, so HomieGPT is useful without a listing feed. `search_homes` and `show_homes` appear only when there is one.
 
 **Claims are kept apart from facts.** When the assistant passes on a phrase from a listing, it is shown as the listing's claim. The server can't confirm the quote itself, so it never counts as met.
 

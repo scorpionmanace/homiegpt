@@ -8,7 +8,7 @@ Someone looking for a home should be able to say what they need in their own wor
 | --- | --- |
 | F1 | Search US homes for sale or rent by city or ZIP code |
 | F2 | Accept any criterion, marked as a must-have or a nice-to-have |
-| F3 | Show each criterion as **met**, **missed** or **unknown**, with evidence and its source |
+| F3 | Show each criterion as **met**, **missed**, **claimed** by the listing or **unknown**, with evidence and its source |
 | F4 | Refine a search through conversation |
 | F5 | Compare two to four homes against the user's own criteria |
 | F6 | When little fits, say which must-have is excluding the most homes |
@@ -40,6 +40,9 @@ A claim never counts as met, and never overrides something we checked. An unknow
 | N5 | The listing API budget has a hard stop |
 | N6 | Sample data is always labelled as sample data |
 | N7 | Fair housing: no search or ranking by the protected traits of residents |
+| N8 | A check answers within about 20 seconds, even when a data source hangs |
+| N9 | The cards meet WCAG 2.2 AA in automated scans, and work by keyboard, in high contrast and at 200% text |
+| N10 | One caller can't use up the public map services for everyone |
 
 ## Out of scope
 
