@@ -2,8 +2,10 @@ import { useApp, useHostStyles, type App } from '@modelcontextprotocol/ext-apps/
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { decidingNeeds, rank } from '../core/rank.js';
+import { shortField } from '../core/criteria.js';
 import { homeFacts } from '../core/text.js';
 import type { Check, CheckStatus, EvaluatedHome, Home } from '../core/types.js';
+import { Icon } from './icons.js';
 import './styles.css';
 import { allHomes, readView, type ViewData } from './types.js';
 
@@ -38,75 +40,116 @@ function Fit({ checks }: { checks: Check[] }) {
       </div>
       <span>
         Meets {met} of {checks.length}
-        {claimed > 0 && <span className="quiet"> · {claimed} claimed by the listing</span>}
+        {claimed > 0 && <span className="quiet"> · {claimed} claimed</span>}
       </span>
     </div>
   );
 }
 
-const [street, cityLine] = [(h: Home) => h.address.split(',')[0]!, (h: Home) => h.address.split(',').slice(1).join(',').trim()];
+const street = (h: Home) => h.address.split(',')[0]!;
 const streetView = (h: Home) => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${h.lat},${h.lng}`;
 const mapLink = (h: Home) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(h.address)}`;
 
 const priceOf = (h: Home) => homeFacts(h).split(' · ')[0]!;
-const factsOf = (h: Home) => homeFacts(h).split(' · ').slice(1).join(' · ');
+/** Short on screen, spelled out for screen readers. */
+function Facts({ home }: { home: Home }) {
+  const short = (['bedrooms', 'bathrooms', 'square_feet'] as const).flatMap((f) => (home[f] === null ? [] : [shortField(f, home[f])]));
+  return (
+    <>
+      <span aria-hidden="true">{short.join(' · ')}</span>
+      <span className="sr">{homeFacts(home).split(' · ').slice(1).join(', ')}</span>
+    </>
+  );
+}
 
-function Links({ home, sample, app }: { home: Home; sample: boolean; app: App }) {
-  // Sample homes don't exist, so there is nothing to link to.
-  if (sample || !app.getHostCapabilities()?.openLinks) return null;
-  const link = (text: string, url: string) => (
-    <button className="link" aria-label={`${text}: ${street(home)}`} onClick={() => void app.openLink({ url })}>
+/** Every action has an icon and a word, and names the home for screen readers. */
+function Actions({ home, sample, app, onAsk }: { home: Home; sample: boolean; app: App; onAsk?: (() => void) | null }) {
+  const action = (icon: string, text: string, name: string, run: () => void) => (
+    <button className="action" aria-label={`${name} ${street(home)}`} onClick={run}>
+      <Icon name={icon} />
       {text}
     </button>
   );
+  const open = (url: string) => () => void app.openLink({ url });
+  // Sample homes don't exist, so there is nothing to link to.
+  const canOpen = !sample && !!app.getHostCapabilities()?.openLinks;
+  if (!canOpen && !onAsk) return null;
   return (
-    <span className="links">
-      {home.url && link('Listing', home.url)}
-      {link('Street View', streetView(home))}
-      {link('Map', mapLink(home))}
-    </span>
+    <div className="actions">
+      {canOpen && home.url && action('listing', 'Listing', 'Listing:', open(home.url))}
+      {canOpen && action('street', 'Street', 'Street View:', open(streetView(home)))}
+      {canOpen && action('map', 'Map', 'Map:', open(mapLink(home)))}
+      {onAsk && action('question', 'Ask', 'Ask the agent about', onAsk)}
+    </div>
+  );
+}
+
+const shortOf = (c: Check) => c.short ?? STATUS_WORDS[c.status];
+
+function Needs({ title, checks, open }: { title: string | null; checks: Check[]; open: boolean }) {
+  if (checks.length === 0) return null;
+  return (
+    <section>
+      {title && <h3>{title}</h3>}
+      <ul className="checks">
+        {checks.map((c, i) => (
+          <li key={i}>
+            <Icon name={c.topic ?? 'question'} />
+            <span className="label">{c.label}</span>
+            <span className="short">{shortOf(c)}</span>
+            <StatusIcon status={c.status} />
+            {open && <p className="quiet">{c.evidence}</p>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function DetailsButton({ open, onToggle, about }: { open: boolean; onToggle: () => void; about: string }) {
+  return (
+    <button className={`details${open ? ' open' : ''}`} aria-expanded={open} aria-label={`Details: ${about}`} onClick={onToggle}>
+      Details
+      <Icon name="chevron" />
+    </button>
   );
 }
 
 function Card({ entry, sample, picked, canPick, onPick, onAsk, app }: { entry: EvaluatedHome; sample: boolean; picked: boolean; canPick: boolean; onPick: () => void; onAsk: (() => void) | null; app: App }) {
   const { home, checks, why } = entry;
+  const [open, setOpen] = useState(false);
+  const musts = checks.filter((c) => c.importance === 'must');
+  const nices = checks.filter((c) => c.importance === 'nice');
+  const grouped = musts.length > 0 && nices.length > 0;
   return (
     <li className={`card${picked ? ' picked' : ''}`}>
-      <header>
-        <p className="rank">
-          <b>#{entry.rank}</b>
-          {why && <span className="quiet">{why}</span>}
-        </p>
-        <p className="price">{priceOf(home)}</p>
-        <h2>{street(home)}</h2>
-        <p className="quiet">{cityLine(home)}</p>
-        <p className="facts">{factsOf(home)}</p>
-      </header>
-      <Fit checks={checks} />
-      <ul className="checks">
-        {checks.map((c, i) => (
-          <li key={i}>
-            <StatusIcon status={c.status} />
-            <div>
-              <strong>{c.label}</strong>
-              {c.importance === 'must' && <span className="must">must-have</span>}
-              <p className="quiet">{c.evidence}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
-      {onAsk && (
-        <button className="secondary" aria-label={`Questions to ask about ${street(home)}`} onClick={onAsk}>
-          Questions to ask
-        </button>
-      )}
-      <footer>
+      <div className="rank">
+        <b>#{entry.rank}</b>
+        <span>{entry.rank === 1 && 'Best fit'}</span>
         <label className="pick">
           <input type="checkbox" checked={picked} disabled={!canPick} onChange={onPick} />
           Compare
         </label>
-        <Links home={home} sample={sample} app={app} />
-      </footer>
+      </div>
+      <header>
+        <p className="price">{priceOf(home)}</p>
+        <h2>{street(home)}</h2>
+        <p className="quiet">
+          <Facts home={home} />
+        </p>
+      </header>
+      <Fit checks={checks} />
+      <Needs title={grouped ? 'Must-haves' : null} checks={musts} open={open} />
+      <Needs title={grouped ? 'Nice to have' : null} checks={nices} open={open} />
+      <DetailsButton open={open} onToggle={() => setOpen(!open)} about={street(home)} />
+      {open && (
+        <p className="quiet">
+          {home.address}
+          {home.property_type && ` · ${home.property_type}`}
+          {why && ` · Ranked here: ${why}`}
+        </p>
+      )}
+      <Actions home={home} sample={sample} app={app} onAsk={onAsk} />
     </li>
   );
 }
@@ -188,13 +231,17 @@ function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare
 
 function Comparison({ data, app, onBack }: { data: ViewData; app: App; onBack: (() => void) | null }) {
   const rows = data.homes[0]?.checks ?? [];
+  const [open, setOpen] = useState(false);
   return (
     <>
-      {onBack && (
-        <button className="link back" onClick={onBack}>
-          See all homes
-        </button>
-      )}
+      <div className="bar">
+        {onBack && (
+          <button className="link" onClick={onBack}>
+            See all homes
+          </button>
+        )}
+        <DetailsButton open={open} onToggle={() => setOpen(!open)} about="comparison" />
+      </div>
       <div className="table" tabIndex={0} role="region" aria-label="Comparison">
         <table>
           <thead>
@@ -209,9 +256,11 @@ function Comparison({ data, app, onBack }: { data: ViewData; app: App; onBack: (
                   </span>
                   <span className="price">{priceOf(home)}</span>
                   <span className="street">{street(home)}</span>
-                  <span className="quiet">{factsOf(home)}</span>
+                  <span className="quiet">
+                    <Facts home={home} />
+                  </span>
                   <Fit checks={checks} />
-                  <Links home={home} sample={data.sample} app={app} />
+                  <Actions home={home} sample={data.sample} app={app} />
                 </th>
               ))}
             </tr>
@@ -220,14 +269,15 @@ function Comparison({ data, app, onBack }: { data: ViewData; app: App; onBack: (
             {rows.map((row, r) => (
               <tr key={r}>
                 <th scope="row">
-                  {row.label}
+                  <Icon name={row.topic ?? 'question'} /> {row.label}
                   {row.importance === 'must' && <span className="must">must-have</span>}
                 </th>
                 {data.homes.map(({ home, checks }) => {
                   const c = checks[r]!;
                   return (
                     <td key={home.id}>
-                      <StatusIcon status={c.status} /> <span className="quiet">{c.evidence}</span>
+                      <StatusIcon status={c.status} /> {shortOf(c)}
+                      {open && <p className="quiet">{c.evidence}</p>}
                     </td>
                   );
                 })}

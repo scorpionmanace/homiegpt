@@ -326,7 +326,7 @@ function withOrigin(check: Check, criterion: Criterion, found: FoundHome): Check
 function withClaim(check: Check, quotes: { label: string; quote: string }[]): Check {
   if (check.status !== 'unknown') return check;
   const quote = quotes.find((q) => normal(q.label) === normal(check.label))?.quote;
-  return quote ? { ...check, status: 'claimed', evidence: `The listing says: “${quote.trim()}”`, source: 'Listing text' } : check;
+  return quote ? { ...check, status: 'claimed', short: 'Listing says', evidence: `The listing says: “${quote.trim()}”`, source: 'Listing text' } : check;
 }
 
 const join = (...parts: (string | null | false)[]) => parts.filter(Boolean).join('\n\n');

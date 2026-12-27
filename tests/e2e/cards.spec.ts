@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { AxeBuilder } from '@axe-core/playwright';
+import { expect, test, type FrameLocator, type Page } from '@playwright/test';
 
 const open = async (page: Page, search: string) => {
   await page.goto('/');
@@ -6,6 +7,7 @@ const open = async (page: Page, search: string) => {
   await expect(page.getByRole('status')).toHaveText(`Showing: ${search}`);
   return page.frameLocator('iframe[title="Homes"]');
 };
+const details = (app: FrameLocator, home: string | RegExp) => app.getByRole('button', { name: home }).first().click();
 const context = (page: Page) => page.locator('#context');
 
 test('shows homes with evidence for every need', async ({ page }) => {
@@ -15,6 +17,9 @@ test('shows homes with evidence for every need', async ({ page }) => {
   await expect(cards).toHaveCount(5);
   const first = cards.first();
   await expect(first).toContainText('Under $1.6M');
+  await expect(first).toContainText(/\d+ min/);
+  await expect(first).not.toContainText("minutes' drive");
+  await details(app, /^Details/);
   await expect(first).toContainText(/minutes' drive to Palo Alto, CA, without traffic/);
   await expect(first.getByRole('img', { name: 'Unknown' }).first()).toBeAttached();
   await expect(first).toContainText('Which way do the main rooms face?');
@@ -23,7 +28,7 @@ test('shows homes with evidence for every need', async ({ page }) => {
 test('never shows a home that misses a must-have', async ({ page }) => {
   const app = await open(page, 'Buy in San Jose');
   await expect(app.locator('.card')).toHaveCount(5);
-  await expect(app.locator('.checks li', { has: app.locator('.must') }).getByRole('img', { name: 'Missed' })).toHaveCount(0);
+  await expect(app.locator('.card section', { hasText: 'Must-haves' }).getByRole('img', { name: 'Missed' })).toHaveCount(0);
 });
 
 test('labels sample data', async ({ page }) => {
@@ -81,8 +86,10 @@ test('checks homes found elsewhere, and keeps claims apart from facts', async ({
   await expect(cards).toHaveCount(2);
   await expect(cards.first()).toContainText('303 Sample St');
   await expect(cards.first().getByRole('img', { name: 'Listing says' })).toBeAttached();
+  await expect(cards.first()).toContainText('Listing says');
+  await details(app, 'Details: 303 Sample St');
   await expect(cards.first()).toContainText('The listing says: “oversized windows in every room”');
-  await expect(cards.first()).toContainText('1 claimed by the listing');
+  await expect(cards.first()).toContainText('1 claimed');
   await expect(cards.last().getByRole('img', { name: 'Missed' }).first()).toBeAttached();
   await expect(app.getByText('Couldn\'t find "1 Missing Rd')).toBeVisible();
   await expect(app.getByText('Availability is not confirmed')).toBeVisible();
@@ -114,9 +121,29 @@ test('comparison and cards link to the real listing', async ({ page }) => {
   await expect(app.locator('.card').first().getByRole('button', { name: /^Listing/ })).toBeVisible();
 });
 
+test('opens the evidence in the comparison too', async ({ page }) => {
+  const app = await open(page, 'Compare at once');
+  await expect(app.getByRole('table')).not.toContainText("minutes' drive");
+  await details(app, 'Details: comparison');
+  await expect(app.getByRole('table')).toContainText("minutes' drive");
+});
+
+test('has no accessibility problems, closed or open', async ({ page }) => {
+  const app = await open(page, 'Buy in San Jose');
+  await expect(app.locator('.card')).toHaveCount(5);
+  const scan = async () => (await new AxeBuilder({ page }).include('iframe[title="Homes"]').analyze()).violations.map((v) => `${v.id}: ${v.nodes[0]!.html}`);
+  expect(await scan()).toEqual([]);
+  await details(app, /^Details/);
+  expect(await scan()).toEqual([]);
+  for (const i of [0, 1]) await app.getByRole('checkbox', { name: 'Compare' }).nth(i).check();
+  await app.getByRole('button', { name: 'Compare', exact: true }).click();
+  await expect(app.getByRole('table')).toBeVisible();
+  expect(await scan()).toEqual([]);
+});
+
 test('ranks the cards, and re-ranks them by the need that matters most', async ({ page }) => {
   const app = await open(page, 'Buy in San Jose');
-  const minutes = async () => (await app.locator('.card').allTextContents()).map((t) => Number(/About (\d+) minutes/.exec(t)![1]));
+  const minutes = async () => (await app.locator('.card').allTextContents()).map((t) => Number(/(\d+) min(?!utes)/.exec(t)![1]));
   await expect(app.locator('.rank b')).toHaveText(['#1', '#2', '#3', '#4', '#5']);
   await app.locator('.cards').evaluate((el) => el.scrollTo({ left: 400, behavior: 'instant' }));
   await app.getByRole('button', { name: '35 minutes to Palo Alto' }).click();
@@ -138,6 +165,6 @@ test('ranks the cards, and re-ranks them by the need that matters most', async (
 
 test('asks the assistant for questions about a home', async ({ page }) => {
   const app = await open(page, 'Check homes I found');
-  await app.getByRole('button', { name: 'Questions to ask about 303 Sample St' }).click();
+  await app.getByRole('button', { name: 'Ask the agent about 303 Sample St' }).click();
   await expect(context(page)).toHaveText('Sent to the chat: What should I ask the agent about 303 Sample St?');
 });
