@@ -19,7 +19,9 @@ const makeServer = () => createServer(service, html);
 
 // stdout belongs to the protocol in stdio mode, so all logging goes to stderr.
 if (http) {
-  const { port, close } = await startHttp(makeServer, readNumber(process.env, 'PORT', 8787)).catch((error: Error) => {
+  // The preview page only offers sample searches, so live servers don't show it.
+  const preview = mode === 'sample' ? await readFile(new URL('../demo/index.html', import.meta.url), 'utf8').catch(() => undefined) : undefined;
+  const { port, close } = await startHttp(makeServer, readNumber(process.env, 'PORT', 8787), preview).catch((error: Error) => {
     console.error(`Couldn't start: ${error.message}`);
     process.exit(1);
   });

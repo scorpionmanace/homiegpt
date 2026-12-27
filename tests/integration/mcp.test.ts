@@ -16,7 +16,7 @@ let url: string;
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'hg-'));
   const { service } = createService({ HOMIEGPT_DATA_DIR: dir });
-  http = await startHttp(() => createServer(service, '<!doctype html><title>cards</title>'), 0);
+  http = await startHttp(() => createServer(service, '<!doctype html><title>cards</title>'), 0, '<h1>preview</h1>');
   url = `http://localhost:${http.port}`;
 });
 afterAll(() => http.close());
@@ -105,6 +105,12 @@ describe('http routes', () => {
   it('answers health checks and unknown paths', async () => {
     expect(await (await fetch(`${url}/healthz`)).json()).toEqual({ ok: true });
     expect((await fetch(`${url}/other`)).status).toBe(404);
+  });
+  it('serves the preview page only when given one', async () => {
+    expect(await (await fetch(url)).text()).toContain('preview');
+    const plain = await startHttp(() => createServer({} as HomeService, ''), 0);
+    expect((await fetch(`http://localhost:${plain.port}/`)).status).toBe(404);
+    await plain.close();
   });
   it('allows browser clients', async () => {
     const r = await fetch(`${url}/mcp`, { method: 'OPTIONS' });

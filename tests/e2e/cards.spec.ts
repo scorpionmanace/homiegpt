@@ -1,0 +1,76 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const open = async (page: Page, search: string) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: search }).click();
+  await expect(page.getByRole('status')).toHaveText(`Showing: ${search}`);
+  return page.frameLocator('iframe[title="Homes"]');
+};
+const context = (page: Page) => page.locator('#context');
+
+test('shows homes with evidence for every need', async ({ page }) => {
+  const app = await open(page, 'Buy in San Jose');
+  await expect(app.getByRole('heading', { name: 'Homes for sale in San Jose, CA' })).toBeVisible();
+  const cards = app.locator('.card');
+  await expect(cards).toHaveCount(5);
+  const first = cards.first();
+  await expect(first).toContainText('Under $1.6M');
+  await expect(first).toContainText(/minutes' drive to Palo Alto, CA, without traffic/);
+  await expect(first.getByRole('img', { name: 'Unknown' }).first()).toBeAttached();
+  await expect(first).toContainText('Which way do the main rooms face?');
+});
+
+test('never shows a home that misses a must-have', async ({ page }) => {
+  const app = await open(page, 'Buy in San Jose');
+  await expect(app.locator('.card')).toHaveCount(5);
+  await expect(app.locator('.checks li', { has: app.locator('.must') }).getByRole('img', { name: 'Missed' })).toHaveCount(0);
+});
+
+test('labels sample data', async ({ page }) => {
+  const app = await open(page, 'Rent in Austin');
+  await expect(app.getByText('These homes are invented and not for sale.')).toBeVisible();
+  await expect(app.locator('.price').first()).toContainText('a month');
+});
+
+test('compares picked homes and goes back with the picks kept', async ({ page }) => {
+  const app = await open(page, 'Buy in San Jose');
+  const compare = app.getByRole('button', { name: 'Compare' });
+  await expect(compare).toBeDisabled();
+  await app.getByRole('checkbox', { name: 'Compare' }).nth(0).check();
+  await app.getByRole('checkbox', { name: 'Compare' }).nth(1).check();
+  await compare.click();
+  const table = app.getByRole('table');
+  await expect(table.getByRole('columnheader')).toHaveCount(3);
+  await expect(table.getByRole('rowheader')).toHaveCount(6);
+  await app.getByRole('button', { name: 'Back to homes' }).click();
+  await expect(app.getByRole('checkbox', { name: 'Compare', checked: true })).toHaveCount(2);
+});
+
+test('stops at four homes', async ({ page }) => {
+  const app = await open(page, 'Buy in San Jose');
+  const boxes = app.getByRole('checkbox', { name: 'Compare' });
+  for (let i = 0; i < 4; i++) await boxes.nth(i).check();
+  await expect(boxes.nth(4)).toBeDisabled();
+});
+
+test('tells the assistant which homes are picked', async ({ page }) => {
+  const app = await open(page, 'Buy in San Jose');
+  const box = app.getByRole('checkbox', { name: 'Compare' }).first();
+  await box.check();
+  await expect(context(page)).toContainText(/The user selected these homes from search s_\w+: .+\(id: sample-ca-sale-\d+\)/);
+  await box.uncheck();
+  await expect(context(page)).toContainText('no homes selected');
+});
+
+test('explains when nothing fits, in the cards and in the text', async ({ page }) => {
+  const app = await open(page, 'Nothing fits');
+  await expect(app.getByText('No homes to show.')).toBeVisible();
+  await expect(page.locator('#text')).toContainText('The must-have excluding the most homes is "Under $1,000"');
+});
+
+test('fits the screen without sideways page scroll', async ({ page }) => {
+  const app = await open(page, 'Buy in San Jose');
+  await expect(app.locator('.card')).toHaveCount(5);
+  const overflow = await app.locator('html').evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
