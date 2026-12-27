@@ -129,6 +129,10 @@ async function checkDistance(homes: Home[], c: Criterion, { geocoder }: Services
   const { source } = geocoder;
   const to = await geocoder.locate(c.to_address!);
   if (!to) return all(homes, { status: 'unknown', evidence: `Couldn't find "${c.to_address}"`, source });
+  // A street can run for miles, so its center is no stand-in for a house number we couldn't find.
+  if (to.precision === 'area' && /^\s*\d+\s/.test(c.to_address!)) {
+    return all(homes, { status: 'unknown', evidence: `Found ${to.matched}, but not that exact address`, source });
+  }
   const name = to.precision === 'area' ? `the center of ${to.matched}` : to.matched;
   return homes.map((home) => ({ ...judgeMiles(milesBetween(home, to), name, c.max_miles!), source }));
 }

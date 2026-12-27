@@ -147,7 +147,7 @@ The end-to-end tests run the cards in a real browser and scan them for accessibi
 ## Privacy
 
 - **No accounts and no tracking.** The server counts requests by network address for its rate limits, in memory and for a minute at a time. For ChatGPT that is OpenAI's address, not yours.
-- **What leaves the server:** each home's address, and the address or city you want to commute to, go to the address services above. Coordinates go to the drive-time, flood and fire services, and a wider area around the homes goes to the places service. These requests come from the server, not from you.
+- **What leaves the server:** each home's address, and any address or city you want to be near or commute to, go to the address services above. Coordinates go to the drive-time, flood and fire services, and a wider area around the homes goes to the places service. These requests come from the server, not from you.
 - **What is kept:** answers from those services are saved and reused for up to 90 days, and a set of checked homes for 7 days. On a free host, both are gone each time it sleeps.
 - **What is logged:** timings and failures, not addresses.
 

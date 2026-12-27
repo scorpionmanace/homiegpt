@@ -157,13 +157,27 @@ describe('check homes found elsewhere', () => {
   });
 });
 
+it('looks up a destination only for the needs that use one', async () => {
+  const asked: string[] = [];
+  const geocoder: Services['geocoder'] = { source: 'g', locate: async (matched) => { asked.push(matched); return { lat: 37, lng: -122, matched, city: 'X', state: 'CA', zip: '', precision: 'address' }; } };
+  const s = new HomeService(new NoListings(), services({ geocoder }), new FileStore(await mkdtemp(join(tmpdir(), 'hg-'))));
+  await s.check({ homes: [{ address: '1 Main St, X, CA' }], criteria: [{ label: 'Quiet', kind: 'unverifiable', to_address: 'My office', importance: 'nice' }] });
+  expect(asked).toEqual(['1 Main St, X, CA']);
+});
+
 it('says so when no home meets every must-have, instead of naming a best fit', async () => {
   const geocoder: Services['geocoder'] = { source: 'g', locate: async (matched) => ({ lat: matched.startsWith('1') ? 37 : 38, lng: -122, matched, city: 'X', state: 'CA', zip: '', precision: 'address' }) };
   const near = { label: 'Near work', kind: 'distance', to_address: '9 Work St', max_miles: 1.5, importance: 'must' } as const;
   const s = new HomeService(new NoListings(), services({ geocoder }), new FileStore(await mkdtemp(join(tmpdir(), 'hg-'))));
   const homes = [{ address: '1 Main St, X, CA', bedrooms: 3 }];
   const beds = { label: '3 beds', kind: 'listing_field', field: 'bedrooms', min: 3, importance: 'must' } as const;
-  expect((await s.check({ homes, criteria: [beds, near] })).text).toContain('no home meets every must-have');
+  expect((await s.check({ homes, criteria: [beds, near] })).text).toContain('none of these homes really fits');
+  // Also when the distance is the only need: checked and failed isn't the same as unconfirmed.
+  for (const importance of ['must', 'nice'] as const) {
+    const { text } = await s.check({ homes, criteria: [{ ...near, importance }] });
+    expect(text).toContain('none of these homes really fits');
+    expect(text).not.toContain('Nothing could be confirmed');
+  }
   expect((await s.check({ homes: [{ address: '2 Main St, X, CA', bedrooms: 3 }], criteria: [beds, near] })).text).toContain('the best fit and why');
 });
 

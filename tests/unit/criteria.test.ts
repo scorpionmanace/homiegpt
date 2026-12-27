@@ -84,7 +84,7 @@ describe('near a place', () => {
 });
 
 describe('distance to an address', () => {
-  const c: Criterion = { label: 'Near work', kind: 'distance', to_address: '1 Work St', max_miles: 1.5, importance: 'must' };
+  const c: Criterion = { label: 'Near work', kind: 'distance', to_address: 'Work St', max_miles: 1.5, importance: 'must' };
   // The home is at 37.3, -121.9. A hundredth of a degree of latitude is 0.69 miles.
   const at = (lat: number, precision: 'address' | 'area' = 'address') =>
     services({ geocoder: { source: 'g', locate: async () => ({ lat, lng: -121.9, matched: '1 WORK ST', city: '', state: 'CA', zip: '', precision }) } });
@@ -97,10 +97,16 @@ describe('distance to an address', () => {
     expect((await only({}, c, at(37.31))).evidence).toBe('0.7 miles to 1 WORK ST, in a straight line (limit: 1.5)');
     expect((await only({}, c, at(37.31, 'area'))).evidence).toContain('to the center of 1 WORK ST');
   });
+  it('does not use the center of a street in place of a house number', async () => {
+    const exact = { ...c, to_address: '99999 Work St' };
+    expect(await only({}, exact, at(37.31, 'area'))).toMatchObject({ status: 'unknown', evidence: 'Found 1 WORK ST, but not that exact address' });
+    expect((await only({}, exact, at(37.31))).status).toBe('met');
+    expect((await only({}, { ...c, to_address: '3rd Street Promenade' }, at(37.31, 'area'))).status).toBe('met');
+  });
   it('is unknown when the address is not found, or the lookup fails', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const geocoder = (locate: () => Promise<null>) => services({ geocoder: { source: 'g', locate } });
-    expect(await only({}, c, geocoder(async () => null))).toMatchObject({ status: 'unknown', evidence: 'Couldn\'t find "1 Work St"' });
+    expect(await only({}, c, geocoder(async () => null))).toMatchObject({ status: 'unknown', evidence: 'Couldn\'t find "Work St"' });
     expect(await only({}, c, geocoder(async () => { throw new Error('down'); }))).toMatchObject({ status: 'unknown', source: 'g' });
     log.mockRestore();
   });
