@@ -25,7 +25,7 @@ Serverless functions are a poor fit today: searches are saved on disk, and they 
 
 - It uses the free plan, which sleeps after 15 idle minutes. The next request takes about a minute while it wakes. Open `/healthz` first, or change `plan` to `0.5c-512mb` to keep it always on.
 - It has no disk, so sleeping or redeploying clears the cache and saved searches. Cards already in a chat keep working, including **Compare**, but asking the assistant about one of those homes may need a new check. Before adding a `RENTCAST_API_KEY`, attach a disk at `/data`, or a redeploy resets the monthly request count.
-- Every push to `main` redeploys it. Turn that off during a review by setting `autoDeployTrigger: off`.
+- With your GitHub account connected to Render, every push to `main` redeploys it. A service made from the public repository address alone doesn't: use Manual Deploy → Deploy latest commit.
 
 ## Try it in ChatGPT without hosting
 
@@ -51,6 +51,8 @@ In ChatGPT on the web: Plugins → Add → Add custom MCP server. Use the printe
 | `HOMIEGPT_CHECKS_PER_MINUTE` | `30` | Searches and checks a minute for everyone together. One caller gets a third. `0` turns limits off |
 | `PORT` | `8787` | HTTP port |
 
+Never commit the key. Set it in the host's secret settings.
+
 ### Rate limits
 
 A public server has no sign-in, so it limits use in two places. Counts are per minute and kept in memory.
@@ -61,5 +63,3 @@ A public server has no sign-in, so it limits use in two places. Counts are per m
 | All requests | 120 | 600 |
 
 Over the first limit, the assistant is told to wait and by how long. Over the second, the server answers 429. Callers are told apart by the address Cloudflare reports, which Render provides. On a host without Cloudflare, only the limit for everyone can be relied on. The local package and the demo have no limits.
-
-Never commit the key. Set it in the host's secret settings.

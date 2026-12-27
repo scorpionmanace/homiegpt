@@ -19,6 +19,16 @@ it('limits each caller, and everyone together', () => {
   expect([limit.take('a'), limit.take(null), limit.take(null), limit.take(null)]).toEqual([0, 0, 0, 60]);
 });
 
+it('logs a flood once a minute, not once a refusal', () => {
+  let now = 0;
+  const limit = new RateLimit('test', 1, 5, () => now);
+  for (let i = 0; i < 50; i++) limit.take('a');
+  expect(console.error).toHaveBeenCalledTimes(1);
+  now += 60_000;
+  for (let i = 0; i < 50; i++) limit.take('a');
+  expect(console.error).toHaveBeenCalledTimes(2);
+});
+
 const check = { name: 'check_homes', arguments: { homes: [{ address: '1 Main St, X, CA' }], criteria: [] } };
 async function connect(port: number, ip: string, versionNegotiation?: { mode: 'auto' }) {
   const client = new Client({ name: 'test', version: '1' }, { versionNegotiation });
@@ -39,6 +49,16 @@ it.each([undefined, { mode: 'auto' } as const])('tells the assistant to wait, pe
   expect(service.check).toHaveBeenCalledTimes(2);
   expect((await a.callTool({ name: 'get_home_details', arguments: { search_id: 's', home_id: 'h' } })).isError).toBeFalsy();
   await Promise.all([a.close(), b.close()]);
+  await server.close();
+});
+
+it('counts every check in a batch sent as one request', async () => {
+  const service = { check: vi.fn(async () => ({ text: 'done', data: {} })) };
+  const checks = new RateLimit('checks', 3, 3);
+  const server = await startHttp((caller) => createServer(service as unknown as HomeService, '', false, () => checks.take(caller)), 0);
+  const batch = Array.from({ length: 50 }, (_, id) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: check }));
+  await fetch(`http://localhost:${server.port}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(batch) });
+  expect(service.check).toHaveBeenCalledTimes(3);
   await server.close();
 });
 

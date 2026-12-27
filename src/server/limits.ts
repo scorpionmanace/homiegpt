@@ -8,6 +8,7 @@ export class RateLimit {
   private readonly callers = new Map<string, number>();
   private total = 0;
   private resetsAt = 0;
+  private logged = false;
 
   constructor(
     private readonly name: string,
@@ -22,11 +23,14 @@ export class RateLimit {
     if (now >= this.resetsAt) {
       this.callers.clear();
       this.total = 0;
+      this.logged = false;
       this.resetsAt = now + WINDOW_MS;
     }
     const used = caller === null ? 0 : (this.callers.get(caller) ?? 0);
     if (this.total >= this.overall || (caller !== null && used >= this.perCaller)) {
-      console.error(`Rate limit reached: ${this.name}, ${this.total >= this.overall ? 'overall' : 'one caller'}`);
+      // Once a minute is enough. A line per refusal would let a flood fill the log.
+      if (!this.logged) console.error(`Rate limit reached: ${this.name}, ${this.total >= this.overall ? 'overall' : 'one caller'}`);
+      this.logged = true;
       return Math.ceil((this.resetsAt - now) / 1000);
     }
     this.total++;
