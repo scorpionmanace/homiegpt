@@ -157,10 +157,9 @@ function Card({ entry, best, sample, picked, canPick, onPick, onAsk, app }: { en
 /** Worth calling the best fit: something is confirmed, and no must-have is missed. */
 const isAFit = (e: EvaluatedHome) => e.checks.some((c) => c.status === 'met') && !e.checks.some((c) => c.importance === 'must' && c.status === 'missed');
 
-function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare: (ids: string[], order: EvaluatedHome[]) => Promise<string | null> }) {
+function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare: (ids: string[], order: EvaluatedHome[]) => void }) {
   const [need, setNeed] = useState<number | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Without a choice, keep the server's ranking, which covers homes beyond the ones shown.
@@ -198,12 +197,6 @@ function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare
     setPicked(next);
     tellAssistant(homes, need, next);
   };
-  const compare = async () => {
-    setBusy(true);
-    setError(await onCompare(picked, homes));
-    setBusy(false);
-  };
-
   if (data.homes.length === 0) return <p className="empty">No homes to show. Ask for a wider area, or relax a must-have.</p>;
   return (
     <>
@@ -233,8 +226,8 @@ function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare
           <span className="quiet" aria-live="polite">
             {picked.length < 2 ? 'Pick two or more homes to compare' : `${picked.length} homes picked`}
           </span>
-          <button className="primary" disabled={picked.length < 2 || busy} onClick={() => void compare()}>
-            {busy ? 'Comparing…' : 'Compare'}
+          <button className="primary" disabled={picked.length < 2} onClick={() => onCompare(picked, homes)}>
+            Compare
           </button>
         </div>
       )}
@@ -325,19 +318,10 @@ function Root() {
   if (error || problem) return <p className="empty">{problem ?? "The cards couldn't connect to the chat."}</p>;
   if (!app || !data) return <p className="empty" aria-busy="true">Finding homes…</p>;
 
-  const compare = async (ids: string[], order: EvaluatedHome[]): Promise<string | null> => {
-    try {
-      const result = await app.callServerTool({ name: 'compare_homes', arguments: { search_id: data.search_id, home_ids: ids } });
-      const view = result.isError ? null : readView(result.structuredContent);
-      if (!view) return "Couldn't compare. Ask for it in the chat.";
-      // The user may have re-ranked the cards, so keep the order and numbers they see.
-      const chosen = order.filter((e) => ids.includes(e.home.id));
-      setComparison({ ...view, homes: chosen });
-      return null;
-    } catch {
-      return "Couldn't compare. Ask for it in the chat.";
-    }
-  };
+  // The cards already hold every check, so comparing needs no server. It still works after a free host has slept
+  // and lost the search. The order given is the one on screen, which the user may have re-ranked.
+  const compare = (ids: string[], order: EvaluatedHome[]) =>
+    setComparison({ ...data, view: 'comparison', notes: [], homes: order.filter((e) => ids.includes(e.home.id)) });
   const shown = comparison ?? data;
   return (
     <main>
