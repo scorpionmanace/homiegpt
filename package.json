@@ -21,7 +21,9 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "build": "tsc -p tsconfig.build.json",
-    "smoke": "tsx scripts/smoke.ts"
+    "smoke": "tsx scripts/smoke.ts",
+    "start": "node dist/server/cli.js --http",
+    "dev": "tsx src/server/cli.ts --http"
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",

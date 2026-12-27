@@ -19,6 +19,8 @@ ChatGPT connects from OpenAI's servers, so it can't load a package from your com
 
 Serverless functions are a poor fit today. The cache is on disk, and losing it would spend the monthly listing quota again.
 
+`gemini-extension.json` works from a built checkout: run `npm run build`, then `gemini extensions link .`. Installing straight from GitHub won't work, because the build output isn't committed.
+
 ## Configuration
 
 | Variable | Default | Purpose |
