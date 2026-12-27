@@ -56,7 +56,7 @@ const foundHome = z.object({
 });
 export const checkInput = z.object({
   homes: z.array(foundHome).min(1).max(6).describe('Real homes you found or the user gave you. Only include facts you saw; never guess'),
-  criteria: criteria.min(1),
+  criteria,
 });
 
 /** Enough for every page a search can return, without storing a whole city per search. */
@@ -77,8 +77,19 @@ export interface Reply {
   meta?: Record<string, unknown>;
 }
 
-const ON_SCREEN =
-  "If your app displays cards, the user can already see these homes with prices, evidence and links: don't list them again, draw a map or call another display tool. Reply in a few sentences with the best fit and why, the main trade-off, and one question. If your app shows text only, include the homes and their links in your reply.";
+const onScreen = (reply: string) =>
+  `If your app displays cards, the user can already see these homes with prices, evidence and links: don't list them again, draw a map or call another display tool. Reply in a few sentences: ${reply} If your app shows text only, include the homes and their links in your reply.`;
+
+/** What the reply should say. It must never call a home the best fit when the cards say nothing is confirmed. */
+function guidance(homes: EvaluatedHome[]): string {
+  if (homes.every((e) => e.checks.length === 0)) {
+    return onScreen('No needs were given, so nothing was compared. Say what stands out, then ask what matters most to them.');
+  }
+  if (!homes.some((e) => e.checks.some((c) => c.status === 'met'))) {
+    return onScreen("Nothing could be confirmed for these homes. Say so and don't name a best fit. Say what the listings claim, if anything, then ask for one need that can be checked: budget, bedrooms, commute, places nearby, flood or fire zones.");
+  }
+  return onScreen('the best fit and why, the main trade-off, and one question.');
+}
 const KEEP_ORDER =
   'The # numbers are the ranking the user sees. Keep this order and these numbers in your reply. If you would choose differently, recommend that home by its number and say why.';
 const SAMPLE_WARNING = 'SAMPLE DATA: these homes are invented for demonstration and are not real listings. Tell the user this.';
@@ -169,7 +180,7 @@ export class HomeService {
       text: join(
         saved.sample && SAMPLE_WARNING,
         `Comparing ${homes.length} homes`,
-        ON_SCREEN,
+        guidance(homes),
         KEEP_ORDER,
         homes.map((e) => `#${e.rank} ${e.home.address}: ${homeFacts(e.home)}. ${score(e.checks)}`).join('\n'),
         labels
@@ -218,8 +229,8 @@ export class HomeService {
     notes.push('Availability is not confirmed. Check the listing before relying on it.');
     await this.save({ id, title, sample, total_matches: ranked.length, ranked, notes });
     return {
-      text: join(sample && SAMPLE_WARNING, `${title}, best fit first. search_id: ${id}`,
-        ON_SCREEN, KEEP_ORDER, ...notes, stray.length > 0 && `Not used, because no criterion has these labels: ${stray.map((q) => q.label).join(', ')}.`, ...ranked.map(homeText)),
+      text: join(sample && SAMPLE_WARNING, `${title}. search_id: ${id}`,
+        guidance(ranked), KEEP_ORDER, ...notes, stray.length > 0 && `Not used, because no criterion has these labels: ${stray.map((q) => q.label).join(', ')}.`, ...ranked.map(homeText)),
       data: { view: 'results', search_id: id, title, sample, total_matches: ranked.length, homes: ranked, notes, availability_confirmed: false },
     };
   }

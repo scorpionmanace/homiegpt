@@ -184,7 +184,9 @@ function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare
     tellAssistant(next === null ? data.homes : rank(data.homes, next), next, picked);
   };
   const ask = async ({ home, checks }: EvaluatedHome) => {
-    const open = checks.filter((c) => c.status === 'unknown' || c.status === 'claimed').map((c) => `"${c.label}"`);
+    const unsure = checks.filter((c) => c.status === 'unknown' || c.status === 'claimed');
+    // Must-haves first, since only three are named.
+    const open = [...unsure.filter((c) => c.importance === 'must'), ...unsure.filter((c) => c.importance === 'nice')].map((c) => `"${c.label}"`);
     const about = open.length ? ` I still need answers on ${open.slice(0, 3).join(', ')}.` : '';
     const text = `What should I ask the agent about ${street(home)}?${about}`;
     const sent = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }).catch(() => ({ isError: true }));

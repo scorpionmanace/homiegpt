@@ -170,7 +170,7 @@ async function verdictsFor(homes: Home[], c: Criterion, services: Services): Pro
       return homes.map((h) => checkFeature(h, c));
     case 'unverifiable': {
       const question = c.question ?? `Can you tell me about this: ${c.label}?`;
-      return all(homes, { status: 'unknown', evidence: `Not in the data. Ask: ${question}`, short: 'Unknown', source: 'none', question });
+      return all(homes, { status: 'unknown', evidence: `Not in the data. Ask: ${question}`, short: "Can't check", source: 'none', question });
     }
     case 'near_place':
       return checkNearPlace(homes, c, services).catch(() =>
