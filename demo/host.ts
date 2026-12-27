@@ -66,10 +66,14 @@ async function run(name: string) {
   iframe.setAttribute('sandbox', 'allow-scripts');
   $('frame').replaceChildren(iframe);
 
-  const next = new AppBridge(client, { name: 'homiegpt-preview', version: '1.0.0' }, { openLinks: {}, serverTools: {}, updateModelContext: { text: {} } });
+  const next = new AppBridge(client, { name: 'homiegpt-preview', version: '1.0.0' }, { openLinks: {}, serverTools: {}, updateModelContext: { text: {} }, message: { text: {} } });
   bridge = next;
   next.onupdatemodelcontext = async ({ content }) => {
     $('context').textContent = (content ?? []).map((c) => (c.type === 'text' ? c.text : '')).join('\n');
+    return {};
+  };
+  next.onmessage = async ({ content }) => {
+    $('context').textContent = `Sent to the chat: ${content.map((c) => (c.type === 'text' ? c.text : '')).join('\n')}`;
     return {};
   };
   next.onopenlink = async ({ url }) => {

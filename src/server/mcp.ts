@@ -20,6 +20,7 @@ Sites often disagree or lag behind. Open the listing page and take its price, be
 A listing's claim is not a fact. Say "the listing says", never that it is confirmed. Report "unknown" as unknown, and never invent facts about a home.
 Show homes once per request. After check_homes or show_homes, stop calling tools and reply; compare only when the user asks.
 Where cards are displayed, let them show the details and don't repeat the homes as a list, table or map. In your reply, name the best fit, the main trade-off, and what still needs checking.
+The server ranks the homes. Keep its order and numbers, so your reply matches the cards. The user can re-rank the cards by the need that matters most; when they do, follow the new order.
 Never search or rank by who lives in an area. Offer objective needs instead.`;
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };

@@ -1,7 +1,7 @@
 import { boxAround, nearest } from './geo.js';
 import type { Check, Criterion, EvaluatedHome, FloodZone, Home, ListingField, NumericField, Services } from './types.js';
 
-type Verdict = Pick<Check, 'status' | 'evidence' | 'source' | 'question'>;
+type Verdict = Pick<Check, 'status' | 'evidence' | 'source' | 'question' | 'value'>;
 
 const FIELD_NAMES: Record<ListingField, string> = {
   price: 'price',
@@ -49,6 +49,8 @@ export function formatField(field: NumericField, value: number): string {
   }
 }
 
+const LOWER_IS_BETTER: ListingField[] = ['price', 'hoa_fee'];
+
 function checkListingField(home: Home, c: Criterion): Verdict {
   const field = c.field!;
   const value = home[field];
@@ -60,7 +62,7 @@ function checkListingField(home: Home, c: Criterion): Verdict {
   }
   const n = value as number;
   const met = (c.min === undefined || n >= c.min) && (c.max === undefined || n <= c.max);
-  return { status: met ? 'met' : 'missed', evidence: formatField(field, n), source };
+  return { status: met ? 'met' : 'missed', evidence: formatField(field, n), source, ...(LOWER_IS_BETTER.includes(field) && { value: n }) };
 }
 
 function checkFeature(home: Home, c: Criterion): Verdict {
@@ -82,6 +84,7 @@ async function checkNearPlace(homes: Home[], c: Criterion, services: Services): 
       status: hit.miles <= c.max_miles! ? 'met' : 'missed',
       evidence: `${hit.miles.toFixed(1)} miles to ${hit.place.name}, in a straight line (limit: ${c.max_miles})`,
       source,
+      value: hit.miles,
     };
   });
 }
@@ -98,6 +101,7 @@ async function checkCommute(homes: Home[], c: Criterion, services: Services): Pr
           status: m <= c.max_minutes! ? 'met' : 'missed',
           evidence: `About ${Math.round(m)} minutes' drive to ${destination.matched}, without traffic`,
           source,
+          value: m,
         },
   );
 }

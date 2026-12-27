@@ -57,7 +57,7 @@ test('tells the assistant which homes are picked', async ({ page }) => {
   const app = await open(page, 'Buy in San Jose');
   const box = app.getByRole('checkbox', { name: 'Compare' }).first();
   await box.check();
-  await expect(context(page)).toContainText(/The user selected these homes from search s_\w+: .+\(id: sample-ca-sale-\d+\)/);
+  await expect(context(page)).toContainText(/The user selected these homes from search s_\w+: #1 .+\(id: sample-ca-sale-\d+\)/);
   await box.uncheck();
   await expect(context(page)).toContainText('no homes selected');
 });
@@ -112,4 +112,32 @@ test('comparison and cards link to the real listing', async ({ page }) => {
   expect((await popup).url()).toBe('https://example.com/303');
   await app.getByRole('button', { name: 'See all homes' }).click();
   await expect(app.locator('.card').first().getByRole('button', { name: /^Listing/ })).toBeVisible();
+});
+
+test('ranks the cards, and re-ranks them by the need that matters most', async ({ page }) => {
+  const app = await open(page, 'Buy in San Jose');
+  const minutes = async () => (await app.locator('.card').allTextContents()).map((t) => Number(/About (\d+) minutes/.exec(t)![1]));
+  await expect(app.locator('.rank b')).toHaveText(['#1', '#2', '#3', '#4', '#5']);
+  await app.locator('.cards').evaluate((el) => el.scrollTo({ left: 400, behavior: 'instant' }));
+  await app.getByRole('button', { name: '35 minutes to Palo Alto' }).click();
+  expect(await app.locator('.cards').evaluate((el) => el.scrollLeft)).toBe(0);
+  const byCommute = await minutes();
+  expect(byCommute).toEqual([...byCommute].sort((a, b) => a - b));
+  await expect(app.locator('.rank b')).toHaveText(['#1', '#2', '#3', '#4', '#5']);
+  await expect(context(page)).toContainText(/re-ranked search s_\w+ by "35 minutes to Palo Alto".+#1 .+#5 /);
+
+  // The comparison keeps the order on screen, whatever order the homes were picked in.
+  await app.getByRole('checkbox', { name: 'Compare' }).nth(3).check();
+  await app.getByRole('checkbox', { name: 'Compare' }).nth(0).check();
+  await app.getByRole('button', { name: 'Compare' }).click();
+  await expect(app.getByRole('table').locator('.rank b')).toHaveText(['#1', '#4']);
+  await app.getByRole('button', { name: 'See all homes' }).click();
+  await app.getByRole('button', { name: 'Overall fit' }).click();
+  await expect(context(page)).not.toContainText('re-ranked');
+});
+
+test('asks the assistant for questions about a home', async ({ page }) => {
+  const app = await open(page, 'Check homes I found');
+  await app.getByRole('button', { name: 'Questions to ask about 303 Sample St' }).click();
+  await expect(context(page)).toHaveText('Sent to the chat: What should I ask the agent about 303 Sample St?');
 });

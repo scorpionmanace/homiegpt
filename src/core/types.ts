@@ -121,6 +121,8 @@ export interface Check {
   status: CheckStatus;
   evidence: string;
   source: string;
+  /** Minutes, miles or dollars, where lower is better. Used to rank homes that both meet a need. */
+  value?: number;
   /** What to ask the agent, for a need the data can't answer. */
   question?: string;
 }
@@ -179,4 +181,8 @@ export interface Services {
 export interface EvaluatedHome {
   home: Home;
   checks: Check[];
+  /** Position among all the homes checked, starting at 1. */
+  rank?: number;
+  /** What put it above or below its neighbour. */
+  why?: string;
 }
