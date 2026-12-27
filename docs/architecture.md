@@ -71,6 +71,8 @@ See [requirements.md](requirements.md).
 
 **Checks run cheapest first.** Listing facts, then places, then commute, then flood and fire zones. A home that misses a must-have drops out before the next stage costs anything.
 
+**One ranking, with reasons.** Homes sort by must-haves missed, then needs confirmed, then claims, then price. The rule that decided each place is shown under **Details** on the card. The user can put one need first, but never above a missed must-have. The assistant is told to keep the order.
+
 **Files, not a database.** Areas and searches are cached as JSON files. That suits a single instance and a local install. Move to Postgres when there is more than one instance.
 
 **UI follows the open MCP Apps standard.** There is no ChatGPT-only code path.
@@ -86,5 +88,6 @@ See [requirements.md](requirements.md).
 | Public map services are shared and rate limited | Cache, batch, limit flood lookups, degrade to unknown |
 | Anyone can call a public server | Hard monthly stop on listing requests; add sign-in or rate limits before wide release |
 | Commute times ignore traffic | Labelled as an estimate without traffic |
+| Fire zone maps cover California only, and leave out federal land | Unknown elsewhere, never "no hazard" |
 | OpenStreetMap is incomplete | Evidence says "mapped", never "exists" |
 | One instance only | Documented; Postgres is the next step |
