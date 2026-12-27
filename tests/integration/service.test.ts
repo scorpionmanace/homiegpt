@@ -92,7 +92,7 @@ describe('check homes found elsewhere', () => {
       homes: [{ address, url, price: 800, listing_quotes: [{ label: ' natural LIGHT', quote: 'abundant natural light' }] }],
       criteria: [maxPrice(900), light],
     });
-    expect(checksOf(r).checks[0]).toMatchObject({ status: 'met', evidence: '$800' });
+    expect(checksOf(r).checks[0]).toMatchObject({ status: 'met', evidence: '$800, from the listing' });
     expect(checksOf(r).checks[1]).toMatchObject({ status: 'claimed', evidence: 'The listing says: “abundant natural light”', source: 'Listing text' });
     expect(r.text).toContain('Meets 1 of 2, 1 claimed by the listing');
     expect(r.text).toContain(url);
@@ -138,7 +138,8 @@ describe('check homes found elsewhere', () => {
     const record = async () => { lookups++; return home({ id: 'rec', listing_type: null, price: null }); };
     const s = make([], { record }, at('address'));
     const beds: Criterion = { label: '3 beds', kind: 'listing_field', field: 'bedrooms', min: 3, importance: 'must' };
-    expect(checksOf(await s.check({ homes: [{ address }], criteria: [beds] })).checks[0]).toMatchObject({ status: 'met', source: 'Test listings' });
+    expect(checksOf(await s.check({ homes: [{ address }], criteria: [beds] })).checks[0]).toMatchObject({ status: 'met', evidence: '3 bedrooms', source: 'Test listings' });
+    expect(checksOf(await s.check({ homes: [{ address, bedrooms: 4 }], criteria: [beds] })).checks[0]!.evidence).toBe('4 bedrooms, as given');
     await s.check({ homes: [{ address, price: 5 }], criteria: [beds] });
     expect(lookups).toBe(1);
     const broke = make([], { record: async () => { throw new Error('budget'); } }, at('address'));

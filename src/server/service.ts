@@ -187,10 +187,14 @@ export class HomeService {
     const notes = located.flatMap((l) => ('problem' in l ? [l.problem] : []));
     if (homes.length === 0) throw new UserFacingError(notes.join(' '));
 
+    const given = new Map(found.map((h) => [homeId(h.address), h]));
     const quotes = new Map(found.map((h) => [homeId(h.address), h.listing_quotes ?? []]));
     const evaluated = await evaluate(homes, input.criteria, this.services);
     const ranked = evaluated
-      .map(({ home, checks }) => ({ home, checks: checks.map((c) => withClaim(c, quotes.get(home.id)!)) }))
+      .map(({ home, checks }) => ({
+        home,
+        checks: checks.map((c, i) => withClaim(withOrigin(c, input.criteria[i]!, given.get(home.id)!), quotes.get(home.id)!)),
+      }))
       .sort(compareHomes);
 
     const labels = new Set(input.criteria.map((c) => normal(c.label)));
@@ -295,6 +299,14 @@ const BLANK_HOME: Omit<Home, 'id' | 'address' | 'city' | 'state' | 'zip' | 'lat'
   agent: null,
   last_seen: null,
 };
+
+/** Prices and sizes passed to us were read from a page we haven't seen, so say so beside the value. */
+function withOrigin(check: Check, criterion: Criterion, found: FoundHome): Check {
+  const { field } = criterion;
+  if (criterion.kind !== 'listing_field' || check.status === 'unknown' || !field) return check;
+  if (found[field as keyof FoundHome] === undefined) return check;
+  return { ...check, evidence: `${check.evidence}, ${found.url ? 'from the listing' : 'as given'}` };
+}
 
 /** A claim can fill a gap, but never overrides something we checked. */
 function withClaim(check: Check, quotes: { label: string; quote: string }[]): Check {
