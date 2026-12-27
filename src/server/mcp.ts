@@ -6,7 +6,7 @@ import { checkInput, compareInput, detailsInput, searchInput, showInput, type Ho
 export const UI_URI = 'ui://homiegpt/homes.html';
 export const VERSION = '0.1.0';
 
-const FIND_YOURSELF = `This server has no listings of its own. When the user wants to find homes, search the web for real, current listings yourself, then call check_homes with up to six candidates.`;
+const FIND_YOURSELF = `This server has no listings of its own. When the user wants to find homes, search the web for real, current listings yourself, then call check_homes with three to six candidates, or fewer if that is all you find.`;
 const FIND_HERE = `To find homes, call search_homes, then show_homes to display the results. Refine by calling search_homes again with the full, updated list of criteria. For homes found elsewhere, use check_homes.`;
 
 export const instructions = (hasListings: boolean) => `Checks US homes against what someone needs, and shows the evidence for each need.
@@ -17,7 +17,7 @@ Never name or list a home before checking it here, even when none of the needs c
 Turn every need into a criterion. Keep each label to the user's own words; put anything you assumed, such as a distance, in your reply and not in the label.
 Use importance "must" only for limits the user stated firmly, such as a budget. Preferences like "near" or "lots of" are "nice".
 When a need can't be checked, use kind "unverifiable"; never drop it silently. If the listing speaks to it, copy the phrase into listing_quotes.
-Sites often disagree or lag behind. Open the listing page and take its price, beds and baths from there, not from a search snippet; if sources differ, say so.
+Sites often disagree or lag behind. Open the listing page and take its price, beds and baths from there, not from a search snippet; if sources differ, say so. If a listing contradicts itself on a fact, such as 3 bathrooms in one place and 2.5 in another, leave that fact out so it shows as unknown, and tell the user.
 A listing's claim is not a fact. Say "the listing says", never that it is confirmed. Report "unknown" as unknown, and never invent facts about a home.
 Show homes once per request. After check_homes or show_homes, stop calling tools and reply; compare only when the user asks.
 Where cards are displayed, let them show the details and don't repeat the homes as a list, table or map. In your reply, name the best fit, the main trade-off, and what still needs checking. If every home misses a must-have, say that first and name no best fit. If nothing could be confirmed, say so, name no best fit, and make your one question about something that can be: budget, bedrooms, commute, distance to an address, places nearby, flood or fire zones.
@@ -108,7 +108,7 @@ export function createServer(
     {
       title: 'Check homes',
       description:
-        "Verify up to six real homes against the user's needs and display them as cards, best fit first: drive time, nearby places, flood zones and California fire hazard zones are checked, and listing claims are labelled as claims. Use it for homes found on the web, or an address or listing the user gives you. Call it before mentioning any home you found elsewhere, even if every need is unverifiable, such as quiet or a big kitchen, or no need was given.",
+        "Verify up to six real homes against the user's needs and display them as cards, best fit first: miles or drive time to an address, nearby places, flood zones and California fire hazard zones are checked, and listing claims are labelled as claims. Use it for homes found on the web, or an address or listing the user gives you. Call it before mentioning any home you found elsewhere, even if every need is unverifiable, such as quiet or a big kitchen, or no need was given.",
       inputSchema: checkInput,
       annotations: readOnly,
       _meta: ui,

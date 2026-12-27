@@ -4,6 +4,7 @@ import { evaluate, unavailable } from '../core/criteria.js';
 import { asksAboutResidents, FAIR_HOUSING_MESSAGE } from '../core/fair-housing.js';
 import { rank } from '../core/rank.js';
 import { rankHomes, type RankedResult } from '../core/search.js';
+import { asStated } from '../core/stated.js';
 import { exclusionText, homeFacts, homeText, questionsFor, score } from '../core/text.js';
 import { criterionSchema, LISTING_TYPES, PROPERTY_TYPES, type Check, type Criterion, type EvaluatedHome, type Home, type Services } from '../core/types.js';
 import { describeArea, UserFacingError, type ListingProvider } from '../providers/listings.js';
@@ -114,7 +115,8 @@ export class HomeService {
   private lastPrune = 0;
 
   async search(raw: z.input<typeof searchInput>): Promise<Reply> {
-    const input = searchInput.parse(raw);
+    const parsed = searchInput.parse(raw);
+    const input = { ...parsed, criteria: parsed.criteria.map(asStated) };
     if (!input.zip && !(input.city && input.state)) {
       throw new UserFacingError('Give a city with its two-letter state, or a ZIP code. Ask the user where they want to live.');
     }
@@ -214,7 +216,8 @@ export class HomeService {
     };
   }
 
-  async check(input: z.infer<typeof checkInput>): Promise<Reply> {
+  async check(given: z.infer<typeof checkInput>): Promise<Reply> {
+    const input = { ...given, criteria: given.criteria.map(asStated) };
     this.guard(input.criteria);
     const found = [...new Map(input.homes.map((h) => [homeId(h.address), h])).values()];
     const started = Date.now();
@@ -226,14 +229,14 @@ export class HomeService {
     const notes = located.flatMap((l) => ('problem' in l ? [l.problem] : []));
     if (homes.length === 0) throw new UserFacingError(notes.join(' '));
 
-    const given = new Map(found.map((h) => [homeId(h.address), h]));
+    const facts = new Map(found.map((h) => [homeId(h.address), h]));
     const quotes = new Map(found.map((h) => [homeId(h.address), h.listing_quotes ?? []]));
     const evaluated = await evaluate(homes, input.criteria, services);
     console.error(`Checked ${homes.length} homes against ${input.criteria.length} needs in ${Date.now() - started} ms`);
     const ranked = rank(
       evaluated.map(({ home, checks }) => ({
         home,
-        checks: checks.map((c, i) => withClaim(withOrigin(c, input.criteria[i]!, given.get(home.id)!), quotes.get(home.id)!)),
+        checks: checks.map((c, i) => withClaim(withOrigin(c, input.criteria[i]!, facts.get(home.id)!), quotes.get(home.id)!)),
       })),
     );
 

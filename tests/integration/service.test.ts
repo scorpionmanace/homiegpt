@@ -165,6 +165,15 @@ it('looks up a destination only for the needs that use one', async () => {
   expect(asked).toEqual(['1 Main St, X, CA']);
 });
 
+it('checks the miles the user asked for, even when the assistant sends a drive time', async () => {
+  // A real search from ChatGPT. The home is 1.3 miles away, and was marked as missed because of a made-up limit in minutes.
+  const at: Record<string, [number, number]> = { 2795: [37.382387, -121.977482], 4268: [37.39432, -121.959409] };
+  const geocoder: Services['geocoder'] = { source: 'g', locate: async (matched) => { const [lat, lng] = at[matched.split(' ')[0]!]!; return { lat, lng, matched, city: 'Santa Clara', state: 'CA', zip: '95054', precision: 'address' }; } };
+  const s = new HomeService(new NoListings(), services({ geocoder }), new FileStore(await mkdtemp(join(tmpdir(), 'hg-'))));
+  const r = await s.check({ homes: [{ address: '4268 Macedo Pl, Santa Clara, CA' }], criteria: [{ label: 'Within 1.5 miles of Amazon Santa Clara Square', kind: 'commute', to_address: '2795 Augustine Dr, Santa Clara, CA', max_minutes: 5, importance: 'must' }] });
+  expect((r.data.homes as EvaluatedHome[])[0]!.checks[0]).toMatchObject({ status: 'met', short: '1.3 mi', topic: 'distance' });
+});
+
 it('says so when no home meets every must-have, instead of naming a best fit', async () => {
   const geocoder: Services['geocoder'] = { source: 'g', locate: async (matched) => ({ lat: matched.startsWith('1') ? 37 : 38, lng: -122, matched, city: 'X', state: 'CA', zip: '', precision: 'address' }) };
   const near = { label: 'Near work', kind: 'distance', to_address: '9 Work St', max_miles: 1.5, importance: 'must' } as const;

@@ -26,6 +26,7 @@ One pull request per piece of functionality, each with its own tests.
 | 20 | Bundled server for a faster cold start | — |
 | 21 | Clearer description, privacy notes and up-to-date requirements | — |
 | 22 | Distance to a particular address | F2 |
+| 23 | Miles are checked as miles, whatever the assistant sends | F2 |
 
 ## Next
 
