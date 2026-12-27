@@ -39,6 +39,18 @@ prompts['Check homes I found'] = {
   criteria: prompts['Buy in San Jose']!.criteria,
 };
 
+/** Vague needs, where nothing can be confirmed. */
+prompts['Only unknowns'] = {
+  homes: [
+    { address: '303 Sample St, San Jose, CA', price: 900_000, bedrooms: 3, listing_type: 'sale', url: 'https://example.com/303', listing_quotes: [{ label: 'Quiet', quote: 'on a peaceful cul-de-sac' }] },
+    { address: '114 Demo Ct, San Jose, CA', price: 1_100_000, bedrooms: 3, listing_type: 'sale' },
+  ],
+  criteria: [
+    { label: 'Quiet', kind: 'unverifiable', importance: 'nice', question: 'Is there road noise in the evening?' },
+    { label: 'Big kitchen', kind: 'unverifiable', importance: 'nice', question: 'How large is the kitchen?' },
+  ],
+};
+
 /** An assistant that compares before the user has seen the cards. */
 prompts['Compare at once'] = prompts['Check homes I found']!;
 
