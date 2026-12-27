@@ -1,0 +1,13 @@
+# Render blueprint: one always-on container from the Dockerfile.
+# The free plan sleeps after 15 idle minutes, which makes the first question fail or stall.
+services:
+  - type: web
+    name: homiegpt
+    runtime: docker
+    plan: 0.5c-512mb
+    region: oregon
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: PORT
+        value: 8787

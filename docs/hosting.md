@@ -19,6 +19,14 @@ ChatGPT connects from OpenAI's servers, so it can't load a package from your com
 
 Serverless functions are a poor fit today. The cache is on disk, and losing it would spend the monthly listing quota again.
 
+## Deploy to Render
+
+`render.yaml` describes the service. In Render: New → Blueprint → pick this repository → Apply. Then connect `https://<your-service>.onrender.com/mcp`.
+
+- It uses the smallest paid plan, because free services sleep when idle.
+- It has no disk, so a redeploy clears the cache and saved searches. That only costs repeat lookups. Before adding a `RENTCAST_API_KEY`, attach a disk at `/data`, or a redeploy resets the monthly request count.
+- Every push to `main` redeploys it. Turn that off during a review by setting `autoDeployTrigger: off`.
+
 ## Try it in ChatGPT without hosting
 
 A temporary tunnel gives your local server a public address:
