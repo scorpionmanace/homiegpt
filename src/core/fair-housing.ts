@@ -14,7 +14,7 @@ const PATTERNS = [
 ];
 
 export const FAIR_HOUSING_MESSAGE =
-  "This tool can't search or rank homes by who lives nearby. Offer objective needs instead: commute, price, distance to a specific place, home features, flood or fire zones. A named place, such as one particular temple or school, is fine as a commute destination.";
+  "This tool can't search or rank homes by who lives nearby. Offer objective needs instead: commute, price, distance to a specific place, home features, flood or fire zones. A named place, such as one particular temple or school, is fine as a destination for commute or distance.";
 
 /** True when a need describes the protected traits of residents rather than the home or a place. */
 export function asksAboutResidents(text: string): boolean {

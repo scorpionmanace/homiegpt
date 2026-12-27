@@ -15,6 +15,9 @@ describe('criterion schema', () => {
     [{ ...base, kind: 'listing_field', field: 'property_type' }, 'needs one_of'],
     [{ ...base, kind: 'feature' }, 'needs a feature name'],
     [{ ...base, kind: 'near_place', category: 'park' }, 'max_miles'],
+    [{ ...base, kind: 'near_place', category: 'park', max_miles: 30 }, 'up to 25 miles'],
+    [{ ...base, kind: 'distance', max_miles: 2 }, 'to_address'],
+    [{ ...base, kind: 'distance', to_address: 'Palo Alto' }, 'max_miles'],
     [{ ...base, kind: 'commute', to_address: 'Palo Alto' }, 'max_minutes'],
   ])('rejects an incomplete criterion %#', (input, message) => {
     const result = criterionSchema.safeParse(input);
@@ -80,6 +83,35 @@ describe('near a place', () => {
   });
 });
 
+describe('distance to an address', () => {
+  const c: Criterion = { label: 'Near work', kind: 'distance', to_address: 'Work St', max_miles: 1.5, importance: 'must' };
+  // The home is at 37.3, -121.9. A hundredth of a degree of latitude is 0.69 miles.
+  const at = (lat: number, precision: 'address' | 'area' = 'address') =>
+    services({ geocoder: { source: 'g', locate: async () => ({ lat, lng: -121.9, matched: '1 WORK ST', city: '', state: 'CA', zip: '', precision }) } });
+  it.each([
+    [37.31, 'met', '0.7 mi'],
+    [37.3223, 'met', '1.5 mi'], // 1.54 miles reads as 1.5, so it must not miss a limit of 1.5
+    [37.323, 'missed', '1.6 mi'],
+  ] as const)('to latitude %s is %s', async (lat, status, short) => expect(await only({}, c, at(lat))).toMatchObject({ status, short, topic: 'distance', source: 'g' }));
+  it('says how it measured, and from where', async () => {
+    expect((await only({}, c, at(37.31))).evidence).toBe('0.7 miles to 1 WORK ST, in a straight line (limit: 1.5)');
+    expect((await only({}, c, at(37.31, 'area'))).evidence).toContain('to the center of 1 WORK ST');
+  });
+  it('does not use the center of a street in place of a house number', async () => {
+    const exact = { ...c, to_address: '99999 Work St' };
+    expect(await only({}, exact, at(37.31, 'area'))).toMatchObject({ status: 'unknown', evidence: 'Found 1 WORK ST, but not that exact address' });
+    expect((await only({}, exact, at(37.31))).status).toBe('met');
+    expect((await only({}, { ...c, to_address: '3rd Street Promenade' }, at(37.31, 'area'))).status).toBe('met');
+  });
+  it('is unknown when the address is not found, or the lookup fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const geocoder = (locate: () => Promise<null>) => services({ geocoder: { source: 'g', locate } });
+    expect(await only({}, c, geocoder(async () => null))).toMatchObject({ status: 'unknown', evidence: 'Couldn\'t find "Work St"' });
+    expect(await only({}, c, geocoder(async () => { throw new Error('down'); }))).toMatchObject({ status: 'unknown', source: 'g' });
+    log.mockRestore();
+  });
+});
+
 describe('commute', () => {
   const c: Criterion = { label: 'Work', kind: 'commute', to_address: 'Palo Alto', max_minutes: 25, importance: 'must' };
   const takes = (m: number | null) => services({ routing: { source: 'r', driveMinutes: async () => [m] } });
@@ -89,7 +121,7 @@ describe('commute', () => {
     [null, 'unknown'],
   ])('%s minutes is %s', async (m, status) => expect((await only({}, c, takes(m))).status).toBe(status));
   it('is unknown when the destination is not found', async () => {
-    const s = services({ geocoder: { locate: async () => null } });
+    const s = services({ geocoder: { source: 'g', locate: async () => null } });
     expect((await only({}, c, s)).evidence).toBe('Couldn\'t find "Palo Alto"');
   });
 });

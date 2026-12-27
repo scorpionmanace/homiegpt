@@ -20,6 +20,7 @@ interface NominatimResult {
 
 /** Street addresses come from the US Census Bureau. Cities and landmarks fall back to OpenStreetMap. */
 export class OpenGeocoder implements Geocoder {
+  readonly source = 'US Census Bureau and OpenStreetMap address lookup';
   /** OpenStreetMap's rule for its address search: one request a second, counting all our users together. */
   private readonly nominatimPace: Pace;
   constructor(

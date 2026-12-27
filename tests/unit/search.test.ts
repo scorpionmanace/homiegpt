@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ZONE_CHECK_LIMIT, rankHomes } from '../../src/core/search.js';
-import type { Criterion } from '../../src/core/types.js';
+import { criterionSchema, type Criterion } from '../../src/core/types.js';
 import { home, maxPrice, services } from '../helpers.js';
 
 const beds = (min: number, importance: 'must' | 'nice' = 'must'): Criterion => ({ label: `${min}+ beds`, kind: 'listing_field', field: 'bedrooms', min, importance });
@@ -19,6 +19,19 @@ describe('rankHomes', () => {
   it('prefers an unknown nice-to-have over a missed one', async () => {
     const homes = [home({ id: 'missed', price: 1, bedrooms: 1 }), home({ id: 'unknown', price: 9, bedrooms: null })];
     expect(ids(await rankHomes(homes, [beds(3, 'nice')], services()))).toEqual(['unknown', 'missed']);
+  });
+  it('applies a distance limit, and spares the homes outside it the drive-time lookup', async () => {
+    const near: Criterion = { label: 'Near work', kind: 'distance', to_address: 'Palo Alto', max_miles: 10, importance: 'must' };
+    const driveMinutes = vi.fn(async (o: unknown[]) => o.map(() => 20));
+    const homes = [home({ id: 'far', lat: 38 }), home({ id: 'near', lat: 37.4, lng: -122.1 })];
+    const r = await rankHomes(homes, [near, work], services({ routing: { source: 'r', driveMinutes } }));
+    expect(ids(r)).toEqual(['near']);
+    expect(driveMinutes.mock.calls[0]![0]).toHaveLength(1);
+    expect(r.exclusions).toMatchObject([{ label: 'Near work', missed_by: 1 }]);
+  });
+  it.each(criterionSchema.shape.kind.options)('keeps a %s need, so a new kind is never dropped', async (kind) => {
+    const every = { label: 'x', kind, importance: 'nice', field: 'price', max: 9e9, feature: 'pool', category: 'park', max_miles: 1, to_address: 'Palo Alto', max_minutes: 9 } as Criterion;
+    expect((await rankHomes([home()], [every], services())).ranked[0]!.checks).toHaveLength(1);
   });
   it('says which must-have to relax', async () => {
     const homes = [home({ id: '1', price: 9, bedrooms: 4 }), home({ id: '2', price: 9, bedrooms: 4 }), home({ id: '3', price: 9, bedrooms: 1 }), home({ id: '4', price: 1, bedrooms: 1 })];

@@ -22,6 +22,7 @@ Someone looking for a home should be able to say what they need in their own wor
 | Listing fact | 3+ beds, under $1.4M | Listing data |
 | Feature | Garage, pool | Property records, where the county reports them |
 | Near a place | Half a mile from a supermarket | OpenStreetMap |
+| Distance to an address | 1.5 miles from the office | Address lookup, in a straight line |
 | Commute | 25 minutes' drive to an address | OSRM routing |
 | Flood risk | Outside a high-risk flood zone | FEMA flood maps |
 | Fire hazard | Outside High and Very High zones, California only | CAL FIRE maps |

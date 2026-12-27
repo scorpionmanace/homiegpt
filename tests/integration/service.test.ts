@@ -17,7 +17,7 @@ const provider = (homes: Home[], extra: { total?: number; record?: ListingProvid
 const make = (homes: Home[], extra = {}, s: Services = services()) => new HomeService(provider(homes, extra), s, store);
 const sj = { city: 'San Jose', state: 'CA', listing_type: 'sale' as const };
 const at = (precision: 'address' | 'area') =>
-  services({ geocoder: { locate: async (a) => ({ lat: 37.4, lng: -122.1, matched: a, city: 'Palo Alto', state: 'CA', zip: '94301', precision }) } });
+  services({ geocoder: { source: 'g', locate: async (a) => ({ lat: 37.4, lng: -122.1, matched: a, city: 'Palo Alto', state: 'CA', zip: '94301', precision }) } });
 const light: Criterion = { label: 'Natural light', kind: 'unverifiable', importance: 'nice', question: 'Which way does it face?' };
 
 describe('search', () => {
@@ -129,6 +129,7 @@ describe('check homes found elsewhere', () => {
   it('checks the homes it can find and names the ones it cannot', async () => {
     const some = services({
       geocoder: {
+        source: 'g',
         locate: async (a) => {
           if (a.startsWith('3')) throw new Error('down');
           if (a.startsWith('2')) return null;
@@ -156,10 +157,34 @@ describe('check homes found elsewhere', () => {
   });
 });
 
+it('looks up a destination only for the needs that use one', async () => {
+  const asked: string[] = [];
+  const geocoder: Services['geocoder'] = { source: 'g', locate: async (matched) => { asked.push(matched); return { lat: 37, lng: -122, matched, city: 'X', state: 'CA', zip: '', precision: 'address' }; } };
+  const s = new HomeService(new NoListings(), services({ geocoder }), new FileStore(await mkdtemp(join(tmpdir(), 'hg-'))));
+  await s.check({ homes: [{ address: '1 Main St, X, CA' }], criteria: [{ label: 'Quiet', kind: 'unverifiable', to_address: 'My office', importance: 'nice' }] });
+  expect(asked).toEqual(['1 Main St, X, CA']);
+});
+
+it('says so when no home meets every must-have, instead of naming a best fit', async () => {
+  const geocoder: Services['geocoder'] = { source: 'g', locate: async (matched) => ({ lat: matched.startsWith('1') ? 37 : 38, lng: -122, matched, city: 'X', state: 'CA', zip: '', precision: 'address' }) };
+  const near = { label: 'Near work', kind: 'distance', to_address: '9 Work St', max_miles: 1.5, importance: 'must' } as const;
+  const s = new HomeService(new NoListings(), services({ geocoder }), new FileStore(await mkdtemp(join(tmpdir(), 'hg-'))));
+  const homes = [{ address: '1 Main St, X, CA', bedrooms: 3 }];
+  const beds = { label: '3 beds', kind: 'listing_field', field: 'bedrooms', min: 3, importance: 'must' } as const;
+  expect((await s.check({ homes, criteria: [beds, near] })).text).toContain('none of these homes really fits');
+  // Also when the distance is the only need: checked and failed isn't the same as unconfirmed.
+  for (const importance of ['must', 'nice'] as const) {
+    const { text } = await s.check({ homes, criteria: [{ ...near, importance }] });
+    expect(text).toContain('none of these homes really fits');
+    expect(text).not.toContain('Nothing could be confirmed');
+  }
+  expect((await s.check({ homes: [{ address: '2 Main St, X, CA', bedrooms: 3 }], criteria: [beds, near] })).text).toContain('the best fit and why');
+});
+
 it('credits OpenStreetMap in the text too, only when its data was used', async () => {
   const address = '1 Main St, San Jose, CA';
   const s = new HomeService(new NoListings(), services({
-    geocoder: { locate: async (matched) => ({ lat: 37.4, lng: -122.1, matched, city: 'San Jose', state: 'CA', zip: '', precision: 'address' }) },
+    geocoder: { source: 'g', locate: async (matched) => ({ lat: 37.4, lng: -122.1, matched, city: 'San Jose', state: 'CA', zip: '', precision: 'address' }) },
     places: { source: 'OpenStreetMap', find: async () => [] },
   }), new FileStore(await mkdtemp(join(tmpdir(), 'hg-'))));
   const near = { label: 'Shop', kind: 'near_place', category: 'supermarket', max_miles: 1, importance: 'nice' } as const;

@@ -22,7 +22,7 @@ export function withDeadline(services: Services, ms: number): Services {
   const left = () => end - Date.now();
   const { geocoder, places, routing, flood, fire } = services;
   return {
-    geocoder: { locate: (address) => within(left(), () => geocoder.locate(address)) },
+    geocoder: { source: geocoder.source, locate: (address) => within(left(), () => geocoder.locate(address)) },
     places: { source: places.source, find: (category, box) => within(left(), () => places.find(category, box)) },
     routing: { source: routing.source, driveMinutes: (origins, to) => within(left(), () => routing.driveMinutes(origins, to)) },
     flood: { source: flood.source, zone: (home) => within(left(), () => flood.zone(home)) },

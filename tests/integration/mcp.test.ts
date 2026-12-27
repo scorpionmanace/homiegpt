@@ -40,6 +40,7 @@ const connectors = {
 const criteria = [
   { label: 'Under $1.6M', kind: 'listing_field', field: 'price', max: 1_600_000, importance: 'must' },
   { label: '40 minutes to Palo Alto', kind: 'commute', to_address: 'Palo Alto, CA', max_minutes: 40, importance: 'must' },
+  { label: '20 miles from Palo Alto', kind: 'distance', to_address: 'Palo Alto, CA', max_miles: 20, importance: 'nice' },
   { label: 'Near groceries', kind: 'near_place', category: 'supermarket', max_miles: 1, importance: 'nice' },
   { label: 'No flood risk', kind: 'flood_zone', importance: 'nice' },
   { label: 'Natural light', kind: 'unverifiable', importance: 'nice' },

@@ -113,6 +113,7 @@ function placesFor(category: PlaceCategory): Place[] {
 export function sampleServices(): Services {
   return {
     geocoder: {
+      source: SOURCE,
       locate: async (address) => {
         const home = sampleHomeAt(address);
         if (home) {
