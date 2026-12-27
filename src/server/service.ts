@@ -170,6 +170,7 @@ export class HomeService {
         `${saved.title}: ${homes.length} of ${saved.total_matches} matches.`,
         KEEP_ORDER,
         ...homes.map(homeText),
+        credit(homes),
       ),
       data: { view: 'results', search_id: saved.id, title: saved.title, sample: saved.sample, total_matches: saved.total_matches, homes, notes: saved.notes },
     };
@@ -238,7 +239,7 @@ export class HomeService {
     await this.save({ id, title, sample, total_matches: ranked.length, ranked, notes });
     return {
       text: join(sample && SAMPLE_WARNING, `${title}. search_id: ${id}`,
-        guidance(ranked), KEEP_ORDER, ...notes, stray.length > 0 && `Not used, because no criterion has these labels: ${stray.map((q) => q.label).join(', ')}.`, ...ranked.map(homeText)),
+        guidance(ranked), KEEP_ORDER, ...notes, stray.length > 0 && `Not used, because no criterion has these labels: ${stray.map((q) => q.label).join(', ')}.`, ...ranked.map(homeText), credit(ranked)),
       data: { view: 'results', search_id: id, title, sample, total_matches: ranked.length, homes: ranked, notes, availability_confirmed: false },
     };
   }
@@ -349,6 +350,10 @@ function withClaim(check: Check, quotes: { label: string; quote: string }[]): Ch
   const quote = quotes.find((q) => normal(q.label) === normal(check.label))?.quote;
   return quote ? { ...check, status: 'claimed', short: 'Listing says', evidence: `The listing says: “${quote.trim()}”`, source: 'Listing text' } : check;
 }
+
+/** For assistants that can't show the cards, which carry the same credit. */
+const credit = (homes: EvaluatedHome[]) =>
+  homes.some((e) => e.checks.some((c) => c.source.includes('OpenStreetMap'))) && 'Map data © OpenStreetMap contributors (openstreetmap.org/copyright). Credit them if you present this without the cards.';
 
 const join = (...parts: (string | null | false)[]) => parts.filter(Boolean).join('\n\n');
 

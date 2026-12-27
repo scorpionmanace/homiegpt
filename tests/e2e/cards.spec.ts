@@ -131,7 +131,7 @@ test('opens the evidence in the comparison too', async ({ page }) => {
 test('has no accessibility problems, closed or open', async ({ page }) => {
   const app = await open(page, 'Buy in San Jose');
   await expect(app.locator('.card')).toHaveCount(5);
-  const scan = async () => (await new AxeBuilder({ page }).include('iframe[title="Homes"]').analyze()).violations.map((v) => `${v.id}: ${v.nodes[0]!.html}`);
+  const scan = async () => (await new AxeBuilder({ page }).include('iframe[title="Homes"]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()).violations.map((v) => `${v.id}: ${v.nodes[0]!.html}`);
   expect(await scan()).toEqual([]);
   await details(app, /^Details/);
   expect(await scan()).toEqual([]);
@@ -188,4 +188,69 @@ test('compares even when the server has lost the search', async ({ page }) => {
   for (const i of [0, 1]) await app.getByRole('checkbox', { name: 'Compare' }).nth(i).check();
   await app.getByRole('button', { name: 'Compare', exact: true }).click();
   await expect(app.getByRole('table').locator('.rank b')).toHaveText(['#1', '#2']);
+});
+
+test('keeps keyboard focus where the user is', async ({ page }) => {
+  const app = await open(page, 'Buy in San Jose');
+  for (const i of [0, 1]) await app.getByRole('checkbox', { name: 'Compare' }).nth(i).check();
+  await app.getByRole('button', { name: 'Compare', exact: true }).press('Enter');
+  await expect(app.getByRole('region', { name: 'Comparison of 2 homes' })).toBeFocused();
+  await app.getByRole('button', { name: 'See all homes' }).press('Enter');
+  await expect(app.getByRole('button', { name: 'Compare', exact: true })).toBeFocused();
+});
+
+test('has somewhere to put focus when nothing is picked, and takes none on load', async ({ page }) => {
+  const app = await open(page, 'Compare at once');
+  await expect(app.getByRole('table')).toBeVisible();
+  await expect(app.getByRole('region')).not.toBeFocused();
+  await app.getByRole('button', { name: 'See all homes' }).press('Enter');
+  await expect(app.getByRole('heading', { level: 1 })).toBeFocused();
+});
+
+test('tells screen readers about a new order, and which home a checkbox is for', async ({ page }) => {
+  const app = await open(page, 'Check homes I found');
+  await app.getByRole('button', { name: '35 minutes to Palo Alto' }).click();
+  await expect(app.getByRole('status')).toHaveText(/^Ranked by 35 minutes to Palo Alto\. First is \d+ .+\.$/);
+  await expect(app.getByRole('checkbox', { name: 'Compare 303 Sample St' })).toBeVisible();
+});
+
+test('shows the selected ranking in high contrast mode', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const app = await open(page, 'Buy in San Jose');
+  const look = (name: string) => app.getByRole('button', { name, exact: true }).evaluate((el) => getComputedStyle(el).backgroundColor);
+  await expect(app.getByRole('button', { name: 'Overall fit' })).toBeVisible();
+  expect(await look('Overall fit')).not.toBe(await look('Under $1.6M'));
+});
+
+test('keeps values clear of their status when text is twice the size', async ({ page }) => {
+  const app = await open(page, 'Buy in San Jose');
+  await expect(app.locator('.card')).toHaveCount(5);
+  await app.locator('html').evaluate(() => {
+    const all = [...document.querySelectorAll<HTMLElement>('body *')];
+    const sizes = all.map((el) => parseFloat(getComputedStyle(el).fontSize));
+    all.forEach((el, i) => (el.style.fontSize = `${sizes[i]! * 2}px`));
+  });
+  const overlaps = await app.locator('.checks li').evaluateAll((rows) =>
+    rows.filter((row) => {
+      const [value, status, card] = [row.querySelector('.short')!, row.querySelector('.icon')!, row.closest('.card')!].map((el) => el.getBoundingClientRect());
+      const crossing = value!.right > status!.left + 1 && value!.left < status!.right && value!.bottom > status!.top && value!.top < status!.bottom;
+      return crossing || value!.right > card!.right;
+    }).length,
+  );
+  expect(overlaps).toBe(0);
+});
+
+test('credits OpenStreetMap on real homes only', async ({ page }) => {
+  await open(page, 'Check homes I found').then((app) => expect(app.getByText('OpenStreetMap contributors')).toHaveCount(0));
+  await page.route('**/mcp', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replaceAll('"sample":true', '"sample":false').replaceAll('"source":"Sample', '"source":"OpenStreetMap, sample');
+    await route.fulfill({ response, body });
+  });
+  await page.context().route('https://www.openstreetmap.org/**', (route) => route.fulfill({ body: 'osm' }));
+  const app = await open(page, 'Check homes I found');
+  const popup = page.waitForEvent('popup');
+  await app.getByRole('button', { name: 'OpenStreetMap contributors' }).click();
+  expect((await popup).url()).toBe('https://www.openstreetmap.org/copyright');
+  await expect(app.getByRole('button', { name: 'Report a map error' })).toBeVisible();
 });

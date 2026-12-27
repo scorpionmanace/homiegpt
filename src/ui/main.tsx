@@ -128,7 +128,9 @@ function Card({ entry, best, sample, picked, canPick, onPick, onAsk, app }: { en
         {best && <span>Best fit</span>}
         <label className="pick">
           <input type="checkbox" checked={picked} disabled={!canPick} onChange={onPick} />
-          Compare
+          <span>
+            Compare<span className="sr"> {street(home)}</span>
+          </span>
         </label>
       </div>
       <header>
@@ -200,6 +202,9 @@ function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare
   if (data.homes.length === 0) return <p className="empty">No homes to show. Ask for a wider area, or relax a must-have.</p>;
   return (
     <>
+      <p className="sr" role="status">
+        {need !== null && `Ranked by ${labels[need]}. First is ${street(homes[0]!.home)}.`}
+      </p>
       {needs.length > 0 && data.homes.length > 1 && (
         <div className="needs" role="group" aria-label="Rank by">
           <span className="quiet">Rank by</span>
@@ -226,7 +231,7 @@ function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare
           <span className="quiet" aria-live="polite">
             {picked.length < 2 ? 'Pick two or more homes to compare' : `${picked.length} homes picked`}
           </span>
-          <button className="primary" disabled={picked.length < 2} onClick={() => onCompare(picked, homes)}>
+          <button id="compare" className="primary" disabled={picked.length < 2} onClick={() => onCompare(picked, homes)}>
             Compare
           </button>
         </div>
@@ -248,7 +253,7 @@ function Comparison({ data, app, onBack }: { data: ViewData; app: App; onBack: (
         )}
         <DetailsButton open={open} onToggle={() => setOpen(!open)} about="comparison" />
       </div>
-      <div className="table" tabIndex={0} role="region" aria-label="Comparison">
+      <div id="comparison" className="table" tabIndex={0} role="region" aria-label={`Comparison of ${data.homes.length} homes`}>
         <table>
           <thead>
             <tr>
@@ -296,6 +301,35 @@ function Comparison({ data, app, onBack }: { data: ViewData; app: App; onBack: (
   );
 }
 
+/**
+ * The part the user just left is gone, and focus with it. Without this, keyboard and screen reader users start again
+ * from the top. Only called after something the user did, so it never takes focus from the chat.
+ */
+const moveFocus = (...selectors: string[]) =>
+  requestAnimationFrame(() => {
+    const target = selectors.map((s) => document.querySelector<HTMLElement>(s)).find(Boolean);
+    target?.focus();
+  });
+
+const OSM = 'https://www.openstreetmap.org';
+/** OpenStreetMap's licence asks for this wherever its data is shown, and the drive-time servers ask for the second link. */
+function Credit({ homes, app }: { homes: EvaluatedHome[]; app: App }) {
+  if (!homes.some((e) => e.checks.some((c) => c.source.includes('OpenStreetMap')))) return null;
+  const link = (text: string, path: string) =>
+    app.getHostCapabilities()?.openLinks ? (
+      <button className="link" onClick={() => void app.openLink({ url: `${OSM}/${path}` })}>
+        {text}
+      </button>
+    ) : (
+      text
+    );
+  return (
+    <p className="quiet credit">
+      Map data © {link('OpenStreetMap contributors', 'copyright')} · {link('Report a map error', 'fixthemap')}
+    </p>
+  );
+}
+
 function Root() {
   const [data, setData] = useState<ViewData | null>(null);
   const [comparison, setComparison] = useState<ViewData | null>(null);
@@ -316,17 +350,24 @@ function Root() {
   useHostStyles(app, app?.getHostContext());
 
   if (error || problem) return <p className="empty">{problem ?? "The cards couldn't connect to the chat."}</p>;
-  if (!app || !data) return <p className="empty" aria-busy="true">Finding homes…</p>;
+  if (!app || !data) return <p className="empty" role="status">Finding homes…</p>;
 
   // The cards already hold every check, so comparing needs no server. It still works after a free host has slept
   // and lost the search. The order given is the one on screen, which the user may have re-ranked.
-  const compare = (ids: string[], order: EvaluatedHome[]) =>
+  const compare = (ids: string[], order: EvaluatedHome[]) => {
     setComparison({ ...data, view: 'comparison', notes: [], homes: order.filter((e) => ids.includes(e.home.id)) });
+    moveFocus('#comparison');
+  };
+  const back = () => {
+    setComparison(null);
+    // With nothing picked, the button is disabled and can't take focus.
+    moveFocus('#compare:enabled', 'h1');
+  };
   const shown = comparison ?? data;
   return (
     <main>
       <div className="top">
-        <h1>{shown.title}</h1>
+        <h1 tabIndex={-1}>{shown.title}</h1>
         <p className="quiet">
           {shown.view === 'comparison' ? `Comparing ${shown.homes.length} homes` : shown.homes.length === shown.total_matches ? `${shown.homes.length} home${shown.homes.length === 1 ? '' : 's'}` : `${shown.homes.length} of ${shown.total_matches} matches`}
         </p>
@@ -338,7 +379,8 @@ function Root() {
         </p>
       ))}
       <div hidden={shown.view === 'comparison'}>{data.view === 'results' && <Results key={data.search_id} data={data} app={app} onCompare={compare} />}</div>
-      {shown.view === 'comparison' && <Comparison data={shown} app={app} onBack={comparison ? () => setComparison(null) : null} />}
+      {shown.view === 'comparison' && <Comparison data={shown} app={app} onBack={comparison ? back : null} />}
+      {!shown.sample && <Credit homes={shown.homes} app={app} />}
     </main>
   );
 }

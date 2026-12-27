@@ -6,6 +6,7 @@
 | Unit | Criteria, ranking, fair-housing guard, data parsing | `npm test` |
 | Integration | A real MCP client against the real server, over HTTP and stdio | `npm test` |
 | End to end | The cards in a real browser, inside a standard MCP Apps host | `npm run test:e2e` |
+| Accessibility | WCAG 2.2 AA scans, plus focus, announcements, high contrast and 200% text. Not yet tried with a real screen reader | `npm run test:e2e` |
 | Live smoke | The real data services still answer in the expected shape | `npm run smoke` |
 
 Git hooks run the quick checks for you, through Husky: ESLint on the files in each commit, then types and unit tests before a push. `npm install` sets them up. Use `git commit --no-verify` to skip them in an emergency.

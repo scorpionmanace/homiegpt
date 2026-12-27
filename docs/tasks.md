@@ -22,6 +22,7 @@ One pull request per piece of functionality, each with its own tests.
 | 16 | Nearby places from servers that accept apps, with a backup | N4 |
 | 17 | ESLint and Git hooks | — |
 | 18 | Faster checks that survive outages | N4 |
+| 19 | Keyboard, screen reader, high contrast and large text fixes; OpenStreetMap credit | — |
 
 ## Next
 

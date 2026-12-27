@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Criterion, Home, Services } from '../../src/core/types.js';
-import type { ListingProvider } from '../../src/providers/listings.js';
+import { NoListings, type ListingProvider } from '../../src/providers/listings.js';
 import { FileStore } from '../../src/providers/store.js';
 import { HomeService } from '../../src/server/service.js';
 import { home, maxPrice, services } from '../helpers.js';
@@ -154,4 +154,13 @@ describe('check homes found elsewhere', () => {
     const broke = make([], { record: async () => { throw new Error('budget'); } }, at('address'));
     expect(checksOf(await broke.check({ homes: [{ address }], criteria: [beds] })).checks[0]!.status).toBe('unknown');
   });
+});
+
+it('credits OpenStreetMap in the text too, only when its data was used', async () => {
+  const address = '1 Main St, San Jose, CA';
+  const s = new HomeService(new NoListings(), services({ places: { source: 'OpenStreetMap', find: async () => [] } }), new FileStore(await mkdtemp(join(tmpdir(), 'hg-'))));
+  const near = { label: 'Shop', kind: 'near_place', category: 'supermarket', max_miles: 1, importance: 'nice' } as const;
+  const light = { label: 'Light', kind: 'unverifiable', importance: 'nice' } as const;
+  expect((await s.check({ homes: [{ address }], criteria: [near] })).text).toContain('© OpenStreetMap contributors');
+  expect((await s.check({ homes: [{ address }], criteria: [light] })).text).not.toContain('©');
 });
