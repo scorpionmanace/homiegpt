@@ -45,6 +45,10 @@ describe('rank', () => {
   });
 });
 
+it('does not offer to rank by claims alone', () => {
+  expect(decidingNeeds([entry('a', 1, check('safe', 'claimed')), entry('b', 1, check('safe', 'unknown'))])).toEqual([]);
+});
+
 it('offers only the needs where homes differ', () => {
   expect(decidingNeeds([])).toEqual([]);
   const homes = [entry('a', 1, check('same', 'met'), check('size', 'met', 'nice', 1), check('status', 'met')), entry('b', 1, check('same', 'met'), check('size', 'met', 'nice', 2), check('status', 'missed'))];

@@ -20,6 +20,7 @@ const PATHS: Record<string, string> = {
   commute: 'M3 14.5V10l1.8-4.5h10.4L17 10v4.5zM3 10h14M6 12.3h.1M14 12.3h.1M5 14.5v2M15 14.5v2',
   flood_zone: 'M2.5 8c1.9 1.5 3.1 1.5 5 0s3.1-1.5 5 0 3.1 1.5 5 0M2.5 13c1.9 1.5 3.1 1.5 5 0s3.1-1.5 5 0 3.1 1.5 5 0',
   fire_zone: 'M10 2.5c.5 3 4.5 4.8 4.5 9a4.5 4.5 0 0 1-9 0c0-1.8.9-3 1.9-4 .3 1.2.9 1.8 1.5 2C8.7 7 9 4.5 10 2.5z',
+  unverifiable: 'M3 3.5h6.5l7.5 7.5-6 6L3.5 9.5zM6.5 6.5h.1',
   question: 'M3 4h14v9.5H9.5L6 16.5v-3H3zM7 8.8h.1M10 8.8h.1M13 8.8h.1',
   listing: 'M11.5 3.5H16.5V8.5M16.5 3.5l-7.5 7.5M8 5H3.5v11.5H15V12',
   street: 'M10 6.2a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6M10 8.5c-1.8 0-2.5 1-2.5 2.5V13H8.5v4.5h3V13h1V11c0-1.5-.7-2.5-2.5-2.5',
@@ -33,7 +34,7 @@ const SAME: Record<string, string> = {
 export function Icon({ name }: { name: string }): ReactNode {
   return (
     <svg className="topic" viewBox="0 0 20 20" aria-hidden="true">
-      <path d={PATHS[SAME[name] ?? name] ?? PATHS.question} />
+      <path d={PATHS[SAME[name] ?? name] ?? PATHS.unverifiable} />
     </svg>
   );
 }

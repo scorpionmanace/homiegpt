@@ -39,7 +39,7 @@ function Fit({ checks }: { checks: Check[] }) {
         ))}
       </div>
       <span>
-        Meets {met} of {checks.length}
+        {met === 0 && !checks.some((c) => c.status === 'missed') ? 'Nothing confirmed yet' : `Meets ${met} of ${checks.length}`}
         {claimed > 0 && <span className="quiet"> · {claimed} claimed</span>}
       </span>
     </div>
@@ -79,7 +79,7 @@ function Actions({ home, sample, app, onAsk }: { home: Home; sample: boolean; ap
       {canOpen && home.url && action('listing', 'Listing', 'Listing:', open(home.url))}
       {canOpen && action('street', 'Street', 'Street View:', open(streetView(home)))}
       {canOpen && action('map', 'Map', 'Map:', open(mapLink(home)))}
-      {onAsk && action('question', 'Ask', 'Ask the chat about', onAsk)}
+      {onAsk && action('question', 'Questions', 'Questions to ask about', onAsk)}
     </div>
   );
 }
@@ -94,7 +94,7 @@ function Needs({ title, checks, open }: { title: string | null; checks: Check[];
       <ul className="checks">
         {checks.map((c, i) => (
           <li key={i}>
-            <Icon name={c.topic ?? 'question'} />
+            <Icon name={c.topic ?? 'unverifiable'} />
             <span className="label">{c.label}</span>
             <span className="short">{shortOf(c)}</span>
             <StatusIcon status={c.status} />
@@ -154,7 +154,8 @@ function Card({ entry, best, sample, picked, canPick, onPick, onAsk, app }: { en
   );
 }
 
-const missesAMust = (e: EvaluatedHome) => e.checks.some((c) => c.importance === 'must' && c.status === 'missed');
+/** Worth calling the best fit: something is confirmed, and no must-have is missed. */
+const isAFit = (e: EvaluatedHome) => e.checks.some((c) => c.status === 'met') && !e.checks.some((c) => c.importance === 'must' && c.status === 'missed');
 
 function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare: (ids: string[], order: EvaluatedHome[]) => Promise<string | null> }) {
   const [need, setNeed] = useState<number | null>(null);
@@ -182,8 +183,12 @@ function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare
     setNeed(next);
     tellAssistant(next === null ? data.homes : rank(data.homes, next), next, picked);
   };
-  const ask = async (home: Home) => {
-    const text = `What should I ask the agent about ${street(home)}?`;
+  const ask = async ({ home, checks }: EvaluatedHome) => {
+    const unsure = checks.filter((c) => c.status === 'unknown' || c.status === 'claimed');
+    // Must-haves first, since only three are named.
+    const open = [...unsure.filter((c) => c.importance === 'must'), ...unsure.filter((c) => c.importance === 'nice')].map((c) => `"${c.label}"`);
+    const about = open.length ? ` I still need answers on ${open.slice(0, 3).join(', ')}.` : '';
+    const text = `What should I ask the agent about ${street(home)}?${about}`;
     const sent = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }).catch(() => ({ isError: true }));
     setError(sent.isError ? "Couldn't send that. Type the question in the chat." : null);
   };
@@ -215,7 +220,7 @@ function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare
       {/* A new order starts from its first card, so remount instead of keeping the scroll position. */}
       <ul key={need ?? 'all'} className="cards" tabIndex={0} aria-label={need === null ? 'Homes, by overall fit' : `Homes, ranked by ${labels[need]}`}>
         {homes.map((e) => (
-          <Card key={e.home.id} entry={e} best={need === null && homes.length > 1 && e.rank === 1 && !missesAMust(e)} sample={data.sample} app={app} picked={picked.includes(e.home.id)} canPick={picked.includes(e.home.id) || picked.length < MAX_COMPARE} onPick={() => toggle(e.home.id)} onAsk={app.getHostCapabilities()?.message ? () => void ask(e.home) : null} />
+          <Card key={e.home.id} entry={e} best={need === null && homes.length > 1 && e.rank === 1 && isAFit(e)} sample={data.sample} app={app} picked={picked.includes(e.home.id)} canPick={picked.includes(e.home.id) || picked.length < MAX_COMPARE} onPick={() => toggle(e.home.id)} onAsk={app.getHostCapabilities()?.message ? () => void ask(e) : null} />
         ))}
       </ul>
       {error && (
@@ -277,7 +282,7 @@ function Comparison({ data, app, onBack }: { data: ViewData; app: App; onBack: (
             {rows.map((row, r) => (
               <tr key={r}>
                 <th scope="row">
-                  <Icon name={row.topic ?? 'question'} /> {row.label}
+                  <Icon name={row.topic ?? 'unverifiable'} /> {row.label}
                   {row.importance === 'must' && <span className="must">must-have</span>}
                 </th>
                 {data.homes.map(({ home, checks }) => {

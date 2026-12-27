@@ -69,9 +69,13 @@ export function rank(homes: EvaluatedHome[], need: number | null = null): Evalua
   });
 }
 
-/** Needs that would change the order: ones where the homes differ. */
+/** Needs worth ranking by: the homes differ, and at least one was really checked. Listing claims alone aren't enough. */
 export function decidingNeeds(homes: EvaluatedHome[]): number[] {
   const [first] = homes;
   if (!first) return [];
-  return first.checks.flatMap((c, i) => (homes.some((e) => e.checks[i]!.status !== c.status || e.checks[i]!.value !== c.value) ? [i] : []));
+  return first.checks.flatMap((c, i) => {
+    const column = homes.map((e) => e.checks[i]!);
+    const checked = column.some((k) => k.status === 'met' || k.status === 'missed');
+    return checked && column.some((k) => k.status !== c.status || k.value !== c.value) ? [i] : [];
+  });
 }

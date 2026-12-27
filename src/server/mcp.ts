@@ -13,13 +13,14 @@ export const instructions = (hasListings: boolean) => `Checks US homes against w
 
 Start as soon as you know a place and whether they want to buy or rent. Use sensible defaults, then ask the one question that would narrow the results most.
 ${hasListings ? FIND_HERE : FIND_YOURSELF}
+Never name or list a home before checking it here, even when none of the needs can be checked: the user still gets the listing's claims and what to ask. Don't hold results back to ask for a budget; show homes first, then ask.
 Turn every need into a criterion. Keep each label to the user's own words; put anything you assumed, such as a distance, in your reply and not in the label.
 Use importance "must" only for limits the user stated firmly, such as a budget. Preferences like "near" or "lots of" are "nice".
 When a need can't be checked, use kind "unverifiable"; never drop it silently. If the listing speaks to it, copy the phrase into listing_quotes.
 Sites often disagree or lag behind. Open the listing page and take its price, beds and baths from there, not from a search snippet; if sources differ, say so.
 A listing's claim is not a fact. Say "the listing says", never that it is confirmed. Report "unknown" as unknown, and never invent facts about a home.
 Show homes once per request. After check_homes or show_homes, stop calling tools and reply; compare only when the user asks.
-Where cards are displayed, let them show the details and don't repeat the homes as a list, table or map. In your reply, name the best fit, the main trade-off, and what still needs checking.
+Where cards are displayed, let them show the details and don't repeat the homes as a list, table or map. In your reply, name the best fit, the main trade-off, and what still needs checking. If nothing could be confirmed, say so, name no best fit, and make your one question about something that can be: budget, bedrooms, commute, places nearby, flood or fire zones.
 The server ranks the homes. Keep its order and numbers, so your reply matches the cards. The user can re-rank the cards by the need that matters most; when they do, follow the new order.
 Never search or rank by who lives in an area. Offer objective needs instead.`;
 
@@ -95,7 +96,7 @@ export function createServer(service: HomeService, uiHtml: string, hasListings =
     {
       title: 'Check homes',
       description:
-        "Verify up to six real homes against the user's needs and display them as cards, best fit first: drive time, nearby places, flood zones and California fire hazard zones are checked, and listing claims are labelled as claims. Use it for homes found on the web, or an address or listing the user gives you.",
+        "Verify up to six real homes against the user's needs and display them as cards, best fit first: drive time, nearby places, flood zones and California fire hazard zones are checked, and listing claims are labelled as claims. Use it for homes found on the web, or an address or listing the user gives you. Call it before mentioning any home you found elsewhere, even if every need is unverifiable, such as quiet or a big kitchen, or no need was given.",
       inputSchema: checkInput,
       annotations: readOnly,
       _meta: ui,

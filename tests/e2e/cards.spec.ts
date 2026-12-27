@@ -167,6 +167,16 @@ test('ranks the cards, and re-ranks them by the need that matters most', async (
 
 test('asks the assistant for questions about a home', async ({ page }) => {
   const app = await open(page, 'Check homes I found');
-  await app.getByRole('button', { name: 'Ask the chat about 303 Sample St' }).click();
-  await expect(context(page)).toHaveText('Sent to the chat: What should I ask the agent about 303 Sample St?');
+  await app.getByRole('button', { name: 'Questions to ask about 303 Sample St' }).click();
+  await expect(context(page)).toHaveText('Sent to the chat: What should I ask the agent about 303 Sample St? I still need answers on "Lots of natural light".');
+});
+
+test("doesn't oversell homes when nothing could be checked", async ({ page }) => {
+  const app = await open(page, 'Only unknowns');
+  await expect(app.locator('.card')).toHaveCount(2);
+  await expect(app.locator('.card').first()).toContainText('Nothing confirmed yet');
+  await expect(app.getByText('Best fit')).toHaveCount(0);
+  await expect(app.getByRole('group', { name: 'Rank by' })).toHaveCount(0);
+  // Only real buttons may read like actions.
+  await expect(app.getByText('Ask agent')).toHaveCount(0);
 });
