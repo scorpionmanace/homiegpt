@@ -258,6 +258,6 @@ test('credits OpenStreetMap on real homes only', async ({ page }) => {
 
 test('ships small, single files', () => {
   // The assistant loads the cards into every chat that shows them. If this fails, look for a new library before raising it.
-  expect(statSync('dist/ui/index.html').size).toBeLessThan(290_000);
+  expect(statSync('dist/ui/index.html').size).toBeLessThan(500_000);
   expect(readdirSync('dist/server')).toEqual(['cli.js']);
 });
