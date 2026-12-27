@@ -1,5 +1,5 @@
 import { serve } from '@hono/node-server';
-import { createMcpHandler, type McpServer } from '@modelcontextprotocol/server';
+import { createMcpHandler, isLegacyRequest, WebStandardStreamableHTTPServerTransport, type McpServer } from '@modelcontextprotocol/server';
 import type { AddressInfo } from 'node:net';
 
 const MAX_BODY_BYTES = 100_000;
@@ -9,6 +9,21 @@ const CORS = {
   'Access-Control-Allow-Headers': '*',
   'Access-Control-Expose-Headers': '*',
 };
+
+/**
+ * Every tool answers once, so nothing needs streaming. Plain JSON also gets through
+ * proxies and tunnels that don't support Server-Sent Events. The SDK always streams to
+ * clients on 2025 protocol versions, so those are served by our own stateless transport.
+ */
+async function answerLegacy(server: McpServer, request: Request): Promise<Response> {
+  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  await server.connect(transport);
+  try {
+    return await transport.handleRequest(request);
+  } finally {
+    await server.close();
+  }
+}
 
 /** Reads the body, but stops as soon as it is too large. Returns null in that case. */
 async function readBody(request: Request): Promise<string | null> {
@@ -25,7 +40,7 @@ async function readBody(request: Request): Promise<string | null> {
 
 /** A web-standard handler. Any origin may call it: it is read-only, public and has no sign-in. */
 export function createFetchHandler(makeServer: () => McpServer, previewHtml?: string) {
-  const mcp = createMcpHandler(() => makeServer());
+  const mcp = createMcpHandler(() => makeServer(), { responseMode: 'json' });
   const respond = async (request: Request): Promise<Response> => {
     const { pathname } = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
@@ -35,7 +50,8 @@ export function createFetchHandler(makeServer: () => McpServer, previewHtml?: st
     if (request.method !== 'POST') return mcp.fetch(request);
     const body = await readBody(request);
     if (body === null) return new Response('Request too large', { status: 413 });
-    return mcp.fetch(new Request(request.url, { method: 'POST', headers: request.headers, body }));
+    const copy = () => new Request(request.url, { method: 'POST', headers: request.headers, body });
+    return (await isLegacyRequest(copy())) ? answerLegacy(makeServer(), copy()) : mcp.fetch(copy());
   };
   return async (request: Request): Promise<Response> => {
     const response = await respond(request);
