@@ -10,4 +10,4 @@ services:
     autoDeployTrigger: commit
     envVars:
       - key: PORT
-        value: 8787
+        value: "8787"

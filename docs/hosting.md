@@ -14,17 +14,17 @@ ChatGPT connects from OpenAI's servers, so it can't load a package from your com
 
 ## Recommendation
 
-- **For reviewers and ChatGPT:** one small always-on Node container with a disk, from the `Dockerfile`. Any container host works.
+- **For reviewers and ChatGPT:** one small always-on Node container, from the `Dockerfile`. Any container host works.
 - **For developers:** the local package, with no hosting.
 
-Serverless functions are a poor fit today. The cache is on disk, and losing it would spend the monthly listing quota again.
+Serverless functions are a poor fit today: searches are saved on disk, and they would be lost between requests.
 
 ## Deploy to Render
 
 `render.yaml` describes the service. In Render: New → Blueprint → pick this repository → Apply. Then connect `https://<your-service>.onrender.com/mcp`.
 
 - It uses the smallest paid plan, because free services sleep when idle.
-- It has no disk, so a redeploy clears the cache and saved searches. That only costs repeat lookups. Before adding a `RENTCAST_API_KEY`, attach a disk at `/data`, or a redeploy resets the monthly request count.
+- It has no disk, so a redeploy clears the cache and saved searches. Lookups then run again, and **Compare** on cards already open in a chat stops working until the homes are checked again. Avoid redeploying while someone is reviewing. Before adding a `RENTCAST_API_KEY`, attach a disk at `/data`, or a redeploy resets the monthly request count.
 - Every push to `main` redeploys it. Turn that off during a review by setting `autoDeployTrigger: off`.
 
 ## Try it in ChatGPT without hosting
