@@ -74,3 +74,16 @@ test('fits the screen without sideways page scroll', async ({ page }) => {
   const overflow = await app.locator('html').evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+test('checks homes found elsewhere, and keeps claims apart from facts', async ({ page }) => {
+  const app = await open(page, 'Check homes I found');
+  const cards = app.locator('.card');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText('303 Sample St');
+  await expect(cards.first().getByRole('img', { name: 'Listing says' })).toBeAttached();
+  await expect(cards.first()).toContainText('The listing says: “oversized windows in every room”');
+  await expect(cards.first()).toContainText('1 claimed by the listing');
+  await expect(cards.last().getByRole('img', { name: 'Missed' }).first()).toBeAttached();
+  await expect(app.getByText('Couldn\'t find "1 Missing Rd')).toBeVisible();
+  await expect(app.getByText('Availability is not confirmed')).toBeVisible();
+});

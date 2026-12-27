@@ -18,10 +18,12 @@ describe('sample data', () => {
   it('says what it covers instead of inventing other cities', async () => {
     await expect(listings.load({ city: 'Boise', state: 'ID' }, 'sale')).rejects.toThrow('only covers San Jose');
   });
-  it('finds a record without claiming it is for sale', async () => {
+  it('finds its own homes by address, and no others', async () => {
+    const { geocoder } = sampleServices();
     const [h] = (await listings.load({ city: 'Chicago', state: 'IL' }, 'sale')).homes;
-    expect(await listings.record(h!.address)).toMatchObject({ id: h!.id, listing_type: null, price: null });
-    expect(await listings.record('1 Nowhere, Boise')).toBeNull();
+    expect(await geocoder.locate(h!.address)).toMatchObject({ lat: h!.lat, precision: 'address' });
+    expect(await geocoder.locate('99999 Nowhere Blvd, Chicago, IL')).toBeNull();
+    expect(await listings.record()).toBeNull();
   });
   it('has working services', async () => {
     const s = sampleServices();
@@ -32,6 +34,6 @@ describe('sample data', () => {
     const { homes } = await listings.load({ city: 'San Jose', state: 'CA' }, 'sale');
     expect((await s.routing.driveMinutes(homes, to)).every((m) => m! > 4 && m! < 90)).toBe(true);
     const zones = await Promise.all(homes.map((h) => s.flood.zone(h)));
-    expect(new Set(zones.map((z) => z!.high_risk)).size).toBe(2);
+    expect(new Set(zones.map((z) => z!.risk)).size).toBe(2);
   });
 });

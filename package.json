@@ -24,7 +24,8 @@
     "smoke": "tsx scripts/smoke.ts",
     "start": "node dist/server/cli.js --http",
     "dev": "tsx src/server/cli.ts --http",
-    "test:e2e": "npm run build && playwright test"
+    "test:e2e": "npm run build && playwright test",
+    "demo": "HOMIEGPT_SAMPLE=1 node dist/server/cli.js --http"
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",

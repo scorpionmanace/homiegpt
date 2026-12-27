@@ -27,7 +27,7 @@ describe('search', () => {
   it('refuses to search by who lives nearby', async () => {
     const c: Criterion = { label: 'mostly white neighborhood', kind: 'unverifiable', importance: 'must' };
     await expect(make([home()]).search({ ...sj, criteria: [c] })).rejects.toThrow('who lives nearby');
-    await expect(make([home()]).check({ address: '1 Main St, X, CA', criteria: [c] })).rejects.toThrow('who lives nearby');
+    await expect(make([home()]).check({ homes: [{ address: '1 Main St, X, CA' }], criteria: [c] })).rejects.toThrow('who lives nearby');
   });
   it('pages without overlap and says when coverage is partial', async () => {
     const homes = Array.from({ length: 12 }, (_, i) => home({ id: `h${i}`, price: i + 1 }));
@@ -82,30 +82,66 @@ describe('details', () => {
   });
 });
 
-describe('check any address', () => {
+describe('check homes found elsewhere', () => {
   const address = '9 Elm St, Palo Alto, CA';
-  it('says availability is not confirmed, and credits the user for their facts', async () => {
-    const r = await make([], {}, at('address')).check({ address, criteria: [maxPrice(900), light], known_facts: { price: 800 } });
-    expect(r.text).toContain('Availability is not confirmed');
-    expect(r.data).toMatchObject({ availability_confirmed: false, sample: false });
-    expect((r.data.checks as object[])[0]).toMatchObject({ status: 'met', source: 'Provided by the user' });
+  const url = 'https://example.com/9-elm';
+  const checksOf = (r: { data: Record<string, unknown> }, i = 0) => (r.data.homes as { home: Home; checks: { status: string; evidence: string }[] }[])[i]!;
+
+  it('labels what the listing says as a claim, never as met', async () => {
+    const r = await make([], {}, at('address')).check({
+      homes: [{ address, url, price: 800, listing_quotes: [{ label: ' natural LIGHT', quote: 'abundant natural light' }] }],
+      criteria: [maxPrice(900), light],
+    });
+    expect(checksOf(r).checks[0]).toMatchObject({ status: 'met', evidence: '$800' });
+    expect(checksOf(r).checks[1]).toMatchObject({ status: 'claimed', evidence: 'The listing says: “abundant natural light”', source: 'Listing text' });
+    expect(r.text).toContain('Meets 1 of 2, 1 claimed by the listing');
+    expect(r.text).toContain(url);
+    expect(r.data).toMatchObject({ availability_confirmed: false, view: 'results' });
   });
-  it('uses a property record when there is one', async () => {
-    const record = async () => home({ id: 'rec', listing_type: null, price: null });
-    const r = await make([], { record }).check({ address, criteria: [{ label: '3 beds', kind: 'listing_field', field: 'bedrooms', min: 3, importance: 'must' }] });
-    expect((r.data.checks as object[])[0]).toMatchObject({ status: 'met', source: 'Test listings' });
+  it('never lets a claim override something we checked', async () => {
+    const work: Criterion = { label: 'Work', kind: 'commute', to_address: 'x', max_minutes: 5, importance: 'must' };
+    const r = await make([], {}, at('address')).check({ homes: [{ address, price: 1, listing_quotes: [{ label: 'Work', quote: 'minutes from downtown' }, { label: 'Pool', quote: 'big pool' }] }], criteria: [work] });
+    expect(checksOf(r).checks[0]!.status).toBe('missed');
+    expect(r.text).toContain('no criterion has these labels: Pool');
   });
-  it('still works when the record lookup fails', async () => {
-    const record = async () => { throw new Error('budget'); };
-    expect((await make([], { record }, at('address')).check({ address, criteria: [light] })).text).toContain(address);
+  it('shows homes that miss a must-have, but ranks them last', async () => {
+    const homes = [{ address: '1 Dear St, X, CA', price: 5000 }, { address: '2 Fits St, X, CA', price: 100 }];
+    const r = await make([], {}, at('address')).check({ homes, criteria: [maxPrice(900)] });
+    expect([checksOf(r, 0).home.address, checksOf(r, 1).home.address]).toEqual(['2 Fits St, X, CA', '1 Dear St, X, CA']);
   });
-  it('refuses to judge a city or street as if it were a home', async () => {
-    await expect(make([], {}, at('area')).check({ address, criteria: [light] })).rejects.toThrow('full street address');
+  it('can compare and describe the homes it checked', async () => {
+    const s = make([], {}, at('address'));
+    const r = await s.check({ homes: [{ address, url, price: 1 }, { address: '2 Oak St, X, CA', price: 2 }], criteria: [light] });
+    const search_id = r.data.search_id as string;
+    const home_ids = (r.data.homes as { home: Home }[]).map((e) => e.home.id);
+    expect((await s.compare({ search_id, home_ids })).data).toMatchObject({ view: 'comparison' });
+    expect((await s.details({ search_id, home_id: home_ids[0]! })).text).toContain(`Listing: ${url}`);
   });
-  it('explains an address it cannot find, and an outage', async () => {
-    const none = services({ geocoder: { locate: async () => null } });
-    await expect(make([], {}, none).check({ address, criteria: [light] })).rejects.toThrow('full street address');
-    const down = services({ geocoder: { locate: async () => { throw new Error('x'); } } });
-    await expect(make([], {}, down).check({ address, criteria: [light] })).rejects.toThrow("didn't respond");
+  it('checks the homes it can find and names the ones it cannot', async () => {
+    const some = services({
+      geocoder: {
+        locate: async (a) => {
+          if (a.startsWith('3')) throw new Error('down');
+          if (a.startsWith('2')) return null;
+          return { lat: 1, lng: 1, matched: a, city: 'X', state: 'CA', zip: '94301', precision: a.startsWith('4') ? 'area' : 'address' };
+        },
+      },
+    });
+    const homes = ['1 A St, X, CA', '1 a st, x, ca', '2 B St, X, CA', '3 C St, X, CA', '4 D St, X, CA', '1 E St, X, CA 90210'].map((a) => ({ address: a, price: 1 }));
+    const r = await make([], {}, some).check({ homes, criteria: [light] });
+    expect(r.data.homes).toHaveLength(1);
+    for (const part of ["Couldn't find \"2 B", "service didn't respond", "Couldn't find \"4 D", 'ZIP 94301 instead']) expect(r.text).toContain(part);
+    await expect(make([], {}, some).check({ homes: [homes[2]!], criteria: [light] })).rejects.toThrow('full street address');
+  });
+  it('spends a record lookup only when nothing is known about the home', async () => {
+    let lookups = 0;
+    const record = async () => { lookups++; return home({ id: 'rec', listing_type: null, price: null }); };
+    const s = make([], { record }, at('address'));
+    const beds: Criterion = { label: '3 beds', kind: 'listing_field', field: 'bedrooms', min: 3, importance: 'must' };
+    expect(checksOf(await s.check({ homes: [{ address }], criteria: [beds] })).checks[0]).toMatchObject({ status: 'met', source: 'Test listings' });
+    await s.check({ homes: [{ address, price: 5 }], criteria: [beds] });
+    expect(lookups).toBe(1);
+    const broke = make([], { record: async () => { throw new Error('budget'); } }, at('address'));
+    expect(checksOf(await broke.check({ homes: [{ address }], criteria: [beds] })).checks[0]!.status).toBe('unknown');
   });
 });

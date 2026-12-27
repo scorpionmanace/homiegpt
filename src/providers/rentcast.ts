@@ -64,6 +64,7 @@ export function toHome(r: RentCastRecord, type: ListingType | null): Home {
           }
         : null,
     last_seen: r.lastSeenDate ?? null,
+    url: null,
     source: type ? SOURCE : 'RentCast property records',
   };
 }

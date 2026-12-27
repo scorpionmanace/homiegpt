@@ -7,12 +7,13 @@ import './styles.css';
 import { readView, type ViewData } from './types.js';
 
 const MAX_COMPARE = 4;
-const STATUS_WORDS: Record<CheckStatus, string> = { met: 'Met', missed: 'Missed', unknown: 'Unknown' };
+const STATUS_WORDS: Record<CheckStatus, string> = { met: 'Met', missed: 'Missed', claimed: 'Listing says', unknown: 'Unknown' };
 
 function StatusIcon({ status }: { status: CheckStatus }) {
   const paths: Record<CheckStatus, string> = {
     met: 'M4.5 8.3l2.4 2.4 4.6-5',
     missed: 'M5.3 5.3l5.4 5.4M10.7 5.3l-5.4 5.4',
+    claimed: 'M5 9.8h1.6V7.4H5zM5 7.4c0-1 .5-1.6 1.4-1.8M9.2 9.8h1.6V7.4H9.2zM9.2 7.4c0-1 .5-1.6 1.4-1.8',
     unknown: 'M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.6.3-.8.6-.8 1.2M8 11.4v.1',
   };
   return (
@@ -26,6 +27,7 @@ function StatusIcon({ status }: { status: CheckStatus }) {
 function Fit({ checks }: { checks: Check[] }) {
   if (checks.length === 0) return null;
   const met = checks.filter((c) => c.status === 'met').length;
+  const claimed = checks.filter((c) => c.status === 'claimed').length;
   return (
     <div className="fit">
       <div className="fit-bar" aria-hidden="true">
@@ -35,6 +37,7 @@ function Fit({ checks }: { checks: Check[] }) {
       </div>
       <span>
         Meets {met} of {checks.length}
+        {claimed > 0 && <span className="quiet"> · {claimed} claimed by the listing</span>}
       </span>
     </div>
   );
@@ -77,6 +80,11 @@ function Card({ entry, sample, picked, canPick, onPick, app }: { entry: Evaluate
         </label>
         {!sample && app.getHostCapabilities()?.openLinks && (
           <span className="links">
+            {home.url && (
+              <button className="link" onClick={() => void app.openLink({ url: home.url! })}>
+                Listing
+              </button>
+            )}
             <button className="link" onClick={() => void app.openLink({ url: streetView(home) })}>
               Street View
             </button>
@@ -223,7 +231,7 @@ function Root() {
       <div className="top">
         <h1>{shown.title}</h1>
         <p className="quiet">
-          {shown.view === 'comparison' ? `Comparing ${shown.homes.length} homes` : `${shown.homes.length} of ${shown.total_matches} matches`}
+          {shown.view === 'comparison' ? `Comparing ${shown.homes.length} homes` : shown.homes.length === shown.total_matches ? `${shown.homes.length} home${shown.homes.length === 1 ? '' : 's'}` : `${shown.homes.length} of ${shown.total_matches} matches`}
         </p>
       </div>
       {shown.sample && <p className="sample">Sample data. These homes are invented and not for sale.</p>}

@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { FemaFlood, OpenGeocoder, OsrmRouting, OverpassPlaces } from '../providers/open-data.js';
+import { NoListings } from '../providers/listings.js';
 import { RentCastProvider } from '../providers/rentcast.js';
 import { SampleListings, sampleServices } from '../providers/sample.js';
 import { FileStore } from '../providers/store.js';
@@ -16,19 +17,28 @@ export function readNumber(env: Env, name: string, fallback: number): number {
   return n;
 }
 
-/** Live data when a RentCast key is set, sample data otherwise. Never a mix. */
-export function createService(env: Env): { service: HomeService; mode: 'live' | 'sample' } {
+export type Mode = 'sample' | 'check-only' | 'full';
+
+/**
+ * sample: invented homes and maps, offline, for demos and tests. Only when asked for.
+ * check-only: no listing key, so the assistant finds homes and we check them on real maps.
+ * full: our own listings as well.
+ */
+export function createService(env: Env): { service: HomeService; mode: Mode } {
   const dir = env.HOMIEGPT_DATA_DIR || join(homedir(), '.homiegpt');
   const searches = new FileStore(join(dir, 'searches'));
-  const apiKey = env.RENTCAST_API_KEY;
-  if (!apiKey) return { service: new HomeService(new SampleListings(), sampleServices(), searches), mode: 'sample' };
+  if (env.HOMIEGPT_SAMPLE === '1') {
+    return { service: new HomeService(new SampleListings(), sampleServices(), searches), mode: 'sample' };
+  }
   const store = new FileStore(dir);
-  const listings = new RentCastProvider({ apiKey, store, monthlyLimit: readNumber(env, 'RENTCAST_MONTHLY_LIMIT', 45) });
   const services = {
     geocoder: new OpenGeocoder(store),
     places: new OverpassPlaces(store),
     routing: new OsrmRouting(store),
     flood: new FemaFlood(store),
   };
-  return { service: new HomeService(listings, services, searches), mode: 'live' };
+  const apiKey = env.RENTCAST_API_KEY;
+  if (!apiKey) return { service: new HomeService(new NoListings(), services, searches), mode: 'check-only' };
+  const listings = new RentCastProvider({ apiKey, store, monthlyLimit: readNumber(env, 'RENTCAST_MONTHLY_LIMIT', 45) });
+  return { service: new HomeService(listings, services, searches), mode: 'full' };
 }

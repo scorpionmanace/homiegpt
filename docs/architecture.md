@@ -49,7 +49,7 @@ See [requirements.md](requirements.md).
 | `show_homes` | Display results from a search | Cards |
 | `get_home_details` | Everything known about one home | No |
 | `compare_homes` | Two to four homes side by side | Comparison |
-| `check_home` | Judge any US address | No |
+| `check_homes` | Verify up to six real homes found elsewhere | Cards |
 
 | HTTP route | Purpose |
 | --- | --- |
@@ -58,7 +58,11 @@ See [requirements.md](requirements.md).
 
 ## 5. Design decisions
 
-**The assistant parses, the server verifies.** The assistant turns "close to a supermarket" into a typed criterion. The server never calls a model, so it costs the same and behaves the same for every assistant.
+**The assistant finds, the server verifies.** Assistants can already search the web and read listing text and photos. They can't reliably work out commute times, distances or flood zones. `check_homes` joins the two, so homiegpt is useful without a listing feed. `search_homes` and `show_homes` appear only when there is one.
+
+**Claims are kept apart from facts.** When the assistant passes on a phrase from a listing, it is shown as the listing's claim. The server can't confirm the quote itself, so it never counts as met.
+
+**The assistant parses, the server checks.** The assistant turns "close to a supermarket" into a typed criterion. The server never calls a model, so it costs the same and behaves the same for every assistant.
 
 **Criteria are one flat object.** A union type per kind would be tidier in TypeScript, but nested unions in tool schemas are handled differently by different assistants. A flat object with a `kind` field, validated on the server, is the safer shape.
 
@@ -74,7 +78,8 @@ See [requirements.md](requirements.md).
 
 | Limit | Response |
 | --- | --- |
-| RentCast has no photos or descriptions | Link to Street View; mark visual criteria unknown |
+| RentCast has no photos or descriptions | The assistant reads listing text; link to the listing and Street View |
+| Homes the assistant finds may be stale or misread | Say availability is not confirmed, link to the listing, credit the listing for its facts |
 | 50 free listing requests a month | 24-hour cache and a hard stop |
 | Only the first 500 homes of a large city are loaded | Say so in the result; ZIP searches are more complete |
 | Public map services are shared and rate limited | Cache, batch, limit flood lookups, degrade to unknown |

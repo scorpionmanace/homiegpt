@@ -2,7 +2,7 @@ import { formatField } from './criteria.js';
 import type { Exclusion } from './search.js';
 import type { Check, EvaluatedHome, Home } from './types.js';
 
-const MARK = { met: '[met]', missed: '[missed]', unknown: '[unknown]' } as const;
+const MARK = { met: '[met]', missed: '[missed]', claimed: '[listing claims]', unknown: '[unknown]' } as const;
 
 export function homeFacts(home: Home): string {
   const price = home.price === null ? 'Price unknown' : formatField('price', home.price) + (home.listing_type === 'rent' ? ' a month' : '');
@@ -17,15 +17,16 @@ export function homeFacts(home: Home): string {
 export function score(checks: Check[]): string {
   if (checks.length === 0) return 'No criteria given';
   const met = checks.filter((c) => c.status === 'met').length;
+  const claimed = checks.filter((c) => c.status === 'claimed').length;
   const unknown = checks.filter((c) => c.status === 'unknown').length;
-  return `Meets ${met} of ${checks.length}${unknown ? `, ${unknown} unknown` : ''}`;
+  return [`Meets ${met} of ${checks.length}`, claimed && `${claimed} claimed by the listing`, unknown && `${unknown} unknown`].filter(Boolean).join(', ');
 }
 
 export const checkLine = (c: Check) =>
   `${MARK[c.status]} ${c.label} (${c.importance === 'must' ? 'must-have' : 'nice-to-have'}): ${c.evidence}`;
 
 export function homeText({ home, checks }: EvaluatedHome, position?: number): string {
-  const head = `${position === undefined ? '' : `${position}. `}${home.address} (id: ${home.id})`;
+  const head = `${position === undefined ? '' : `${position}. `}${home.address} (id: ${home.id})${home.url ? ` ${home.url}` : ''}`;
   return [head, homeFacts(home), score(checks), ...checks.map((c) => `- ${checkLine(c)}`)].join('\n');
 }
 
@@ -42,6 +43,6 @@ export function exclusionText(exclusions: Exclusion[]): string | null {
 /** Questions worth asking the agent: one for each thing we couldn't confirm. */
 export function questionsFor(checks: Check[]): string[] {
   return checks
-    .filter((c) => c.status === 'unknown')
+    .filter((c) => c.status === 'unknown' || c.status === 'claimed')
     .map((c) => c.question ?? `Can you confirm this: ${c.label}?`);
 }

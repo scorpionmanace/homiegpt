@@ -22,6 +22,7 @@ export function home(overrides: Partial<Home> = {}): Home {
     features: {},
     agent: null,
     last_seen: null,
+    url: null,
     source: 'Test listings',
     ...overrides,
   };
@@ -40,7 +41,7 @@ export function services(overrides: Partial<Services> = {}): Services {
     geocoder: { locate: async (a) => ({ lat: 37.4, lng: -122.1, matched: a, city: 'Palo Alto', state: 'CA', zip: '94301', precision: 'area' }) },
     places: { source: 'Test map', find: async () => [] },
     routing: { source: 'Test routes', driveMinutes: async (o) => o.map(() => 20) },
-    flood: { source: 'Test flood', zone: async () => ({ zone: 'X', high_risk: false }) },
+    flood: { source: 'Test flood', zone: async () => ({ zone: 'X', risk: 'not_high' }) },
     ...overrides,
   };
 }

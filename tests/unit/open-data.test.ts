@@ -2,7 +2,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { FemaFlood, OpenGeocoder, OsrmRouting, OverpassPlaces } from '../../src/providers/open-data.js';
+import { FemaFlood, floodRisk, OpenGeocoder, OsrmRouting, OverpassPlaces } from '../../src/providers/open-data.js';
 import { FileStore } from '../../src/providers/store.js';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -100,12 +100,16 @@ describe('OsrmRouting', () => {
   });
 });
 
+it.each([['AE', 'T', 'high'], ['X', 'F', 'not_high'], ['D', 'F', 'undetermined'], ['OPEN WATER', 'F', 'undetermined']])('zone %s is %s, %s', (zone, sfha, risk) => {
+  expect(floodRisk(zone, sfha)).toBe(risk);
+});
+
 describe('FemaFlood', () => {
   const p = { lat: 37, lng: -122 };
   it('reads a zone and caches it', async () => {
     const f = mock({ features: [{ attributes: { FLD_ZONE: 'AE', SFHA_TF: 'T' } }] });
     const flood = new FemaFlood(store, f);
-    expect(await flood.zone(p)).toEqual({ zone: 'AE', high_risk: true });
+    expect(await flood.zone(p)).toEqual({ zone: 'AE', risk: 'high' });
     await flood.zone(p);
     expect(f.spy).toHaveBeenCalledTimes(1);
   });

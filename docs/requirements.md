@@ -12,7 +12,7 @@ Someone looking for a home should be able to say what they need in their own wor
 | F4 | Refine a search through conversation |
 | F5 | Compare two to four homes against the user's own criteria |
 | F6 | When little fits, say which must-have is excluding the most homes |
-| F7 | Check any US address against the same criteria, listed or not |
+| F7 | Check up to six real homes, found by the assistant or given by the user, against the same criteria |
 | F8 | Work in ChatGPT, Claude and Gemini from one codebase |
 
 ## How "any criteria" works
@@ -24,9 +24,9 @@ Someone looking for a home should be able to say what they need in their own wor
 | Near a place | Half a mile from a supermarket | OpenStreetMap |
 | Commute | 25 minutes' drive to an address | OSRM routing |
 | Flood risk | Outside a high-risk flood zone | FEMA flood maps |
-| Anything else | Natural light, quiet street | Reported as unknown, with a question to ask the agent |
+| Anything else | Natural light, quiet street | The listing's own words, labelled as a claim. Otherwise unknown, with a question for the agent |
 
-An unknown never removes a home. Only a confirmed miss on a must-have does.
+A claim never counts as met, and never overrides something we checked. An unknown never removes a home. Only a confirmed miss on a must-have does.
 
 ## Non-functional
 

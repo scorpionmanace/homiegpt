@@ -66,6 +66,7 @@ function homesFor(index: number, type: ListingType): Home[] {
       features: garage > 0.8 ? {} : { garage: garage < 0.55 },
       agent: { name: 'Sample Agent', office: 'Sample Realty', phone: null },
       last_seen: null,
+      url: null,
       source: SOURCE,
     };
   });
@@ -83,13 +84,17 @@ export class SampleListings implements ListingProvider {
     return { homes, total_available: homes.length, fetched_at: '2026-01-01T00:00:00.000Z', sample: true, source: SOURCE };
   }
 
-  async record(address: string): Promise<Home | null> {
-    for (let i = 0; i < METROS.length; i++) {
-      const hit = homesFor(i, 'sale').find((h) => address.toLowerCase().startsWith(h.address.split(',')[0]!.toLowerCase()) && address.toLowerCase().includes(h.city.toLowerCase()));
-      if (hit) return { ...hit, listing_type: null, price: null, days_on_market: null, agent: null };
-    }
+  async record(): Promise<Home | null> {
     return null;
   }
+}
+
+/** Sample homes are the only street addresses the sample geocoder knows. */
+function sampleHomeAt(address: string): Home | undefined {
+  const wanted = address.toLowerCase();
+  return METROS.flatMap((_, i) => homesFor(i, 'sale')).find(
+    (h) => wanted.startsWith(`${h.address.split(',')[0]!.toLowerCase()},`) && wanted.includes(h.city.toLowerCase()),
+  );
 }
 
 function placesFor(category: PlaceCategory): Place[] {
@@ -109,6 +114,12 @@ export function sampleServices(): Services {
   return {
     geocoder: {
       locate: async (address) => {
+        const home = sampleHomeAt(address);
+        if (home) {
+          const { lat, lng, city, state, zip } = home;
+          return { lat, lng, city, state, zip, matched: home.address, precision: 'address' };
+        }
+        if (/^\d/.test(address)) return null;
         const hit = LANDMARKS.find((l) => l.match.test(address));
         if (!hit) return null;
         const { match: _, ...place } = hit;
@@ -123,8 +134,8 @@ export function sampleServices(): Services {
     flood: {
       source: SOURCE,
       zone: async (p) => {
-        const high_risk = Math.abs(Math.round(p.lat * 1e4) + Math.round(p.lng * 1e4)) % 8 === 0;
-        return { zone: high_risk ? 'AE' : 'X', high_risk };
+        const high = Math.abs(Math.round(p.lat * 1e4) + Math.round(p.lng * 1e4)) % 8 === 0;
+        return high ? { zone: 'AE', risk: 'high' } : { zone: 'X', risk: 'not_high' };
       },
     },
   };

@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { evaluate } from '../core/criteria.js';
 import { asksAboutResidents, FAIR_HOUSING_MESSAGE } from '../core/fair-housing.js';
-import { rankHomes, type RankedResult } from '../core/search.js';
+import { compareHomes, rankHomes, type RankedResult } from '../core/search.js';
 import { exclusionText, homeFacts, homeText, questionsFor, score } from '../core/text.js';
-import { criterionSchema, LISTING_TYPES, PROPERTY_TYPES, type Criterion, type EvaluatedHome, type Home, type Services } from '../core/types.js';
+import { criterionSchema, LISTING_TYPES, PROPERTY_TYPES, type Check, type Criterion, type EvaluatedHome, type Home, type Services } from '../core/types.js';
 import { describeArea, UserFacingError, type ListingProvider } from '../providers/listings.js';
 import { HOUR, type FileStore } from '../providers/store.js';
 
@@ -23,30 +23,39 @@ export const searchInput = z.object({
   offset: z.number().int().min(0).max(190).default(0).describe('Skip this many homes, to see more results'),
 });
 export const showInput = z.object({
-  search_id: z.string().describe('From search_homes'),
+  search_id: z.string().describe('From search_homes or check_homes'),
   home_ids: z.array(z.string()).min(1).max(10).optional().describe('Homes to show. Defaults to the best five'),
 });
-export const detailsInput = z.object({ search_id: z.string().describe('From search_homes'), home_id: z.string() });
+export const detailsInput = z.object({ search_id: z.string().describe('From search_homes or check_homes'), home_id: z.string() });
 export const compareInput = z.object({
-  search_id: z.string().describe('From search_homes'),
+  search_id: z.string().describe('From search_homes or check_homes'),
   home_ids: z.array(z.string()).min(2).max(4).describe('Two to four homes from that search'),
 });
-export const checkInput = z.object({
-  address: z.string().min(5).max(200).describe('Full US address, with city and state'),
-  criteria: criteria.min(1),
-  known_facts: z
-    .object({
-      price: z.number().positive(),
-      bedrooms: z.number().min(0),
-      bathrooms: z.number().min(0),
-      square_feet: z.number().positive(),
-      year_built: z.number().int(),
-      hoa_fee: z.number().min(0),
-      property_type: z.enum(PROPERTY_TYPES),
-    })
-    .partial()
+const foundHome = z.object({
+  address: z.string().min(5).max(200).describe('Full street address with city and state'),
+  url: z.string().max(500).regex(/^https?:\/\//).optional().describe('The listing page it came from'),
+  listing_type: z.enum(LISTING_TYPES).optional(),
+  price: z.number().positive().optional().describe('Asking price, or monthly rent'),
+  bedrooms: z.number().min(0).optional(),
+  bathrooms: z.number().min(0).optional(),
+  square_feet: z.number().positive().optional(),
+  year_built: z.number().int().optional(),
+  hoa_fee: z.number().min(0).optional().describe('Monthly'),
+  property_type: z.enum(PROPERTY_TYPES).optional(),
+  listing_quotes: z
+    .array(
+      z.object({
+        label: z.string().max(120).describe('Label of the criterion it speaks to, exactly as given in criteria'),
+        quote: z.string().min(3).max(160).describe('A short phrase copied word for word from the listing'),
+      }),
+    )
+    .max(12)
     .optional()
-    .describe('Facts the user gave or pasted. Do not guess'),
+    .describe("What the listing says about needs we can't check. Shown as the listing's claim, not as confirmed. Leave out when it says nothing"),
+});
+export const checkInput = z.object({
+  homes: z.array(foundHome).min(1).max(6).describe('Real homes you found or the user gave you. Only include facts you saw; never guess'),
+  criteria: criteria.min(1),
 });
 
 /** Enough for every page a search can return, without storing a whole city per search. */
@@ -104,11 +113,7 @@ export class HomeService {
       ranked: result.ranked.slice(0, SAVED_HOMES),
       notes: result.notes,
     };
-    await this.searches.set(`search:${id}`, saved);
-    if (Date.now() - this.lastPrune > HOUR) {
-      this.lastPrune = Date.now();
-      void this.searches.prune(SEARCH_LIFETIME).catch(() => undefined);
-    }
+    await this.save(saved);
 
     const page = result.ranked.slice(input.offset, input.offset + input.limit);
     const advice = result.ranked.length < 3 ? exclusionText(result.exclusions) : null;
@@ -176,60 +181,78 @@ export class HomeService {
 
   async check(input: z.infer<typeof checkInput>): Promise<Reply> {
     this.guard(input.criteria);
-    const found = await this.services.geocoder.locate(input.address).catch(() => {
-      throw new UserFacingError("The address lookup service didn't respond. Try again in a minute.");
-    });
-    // A city or street is not a home, so judging its centre would be made-up evidence.
-    const spot = found?.precision === 'address' ? found : null;
-    // A failed or exhausted record lookup only costs detail, so carry on without it.
-    const record = await this.listings.record(input.address).catch(() => null);
-    if (!spot && !record) {
-      throw new UserFacingError(
-        this.onSampleData
-          ? 'This server is running on sample data, so it can only check the sample addresses returned by search_homes.'
-          : `Couldn't find "${input.address}". Ask the user for the full street address with city and state.`,
-      );
-    }
-    const base: Home = record ?? {
-      id: `address-${createHash('sha256').update(input.address.toLowerCase()).digest('hex').slice(0, 10)}`,
-      address: spot!.matched,
-      city: spot!.city,
-      state: spot!.state,
-      zip: spot!.zip,
-      lat: spot!.lat,
-      lng: spot!.lng,
-      listing_type: null,
-      price: null,
-      property_type: null,
-      bedrooms: null,
-      bathrooms: null,
-      square_feet: null,
-      lot_square_feet: null,
-      year_built: null,
-      hoa_fee: null,
-      days_on_market: null,
-      features: {},
-      agent: null,
-      last_seen: null,
-      source: 'Address only',
-    };
-    const given = input.known_facts ?? {};
-    const home: Home = { ...base, ...given };
-    const [entry] = await evaluate([home], input.criteria, this.services);
-    // Credit the user, not our data, for facts they supplied.
-    entry!.checks = entry!.checks.map((c, i) => {
-      const field = input.criteria[i]!.kind === 'listing_field' ? input.criteria[i]!.field! : null;
-      return field && field in given ? { ...c, source: 'Provided by the user' } : c;
-    });
+    const found = [...new Map(input.homes.map((h) => [homeId(h.address), h])).values()];
+    const located = await Promise.all(found.map((h) => this.locate(h)));
+    const homes = located.flatMap((l) => ('home' in l ? [l.home] : []));
+    const notes = located.flatMap((l) => ('problem' in l ? [l.problem] : []));
+    if (homes.length === 0) throw new UserFacingError(notes.join(' '));
+
+    const quotes = new Map(found.map((h) => [homeId(h.address), h.listing_quotes ?? []]));
+    const evaluated = await evaluate(homes, input.criteria, this.services);
+    const ranked = evaluated
+      .map(({ home, checks }) => ({ home, checks: checks.map((c) => withClaim(c, quotes.get(home.id)!)) }))
+      .sort(compareHomes);
+
+    const labels = new Set(input.criteria.map((c) => normal(c.label)));
+    const stray = found.flatMap((h) => h.listing_quotes ?? []).filter((q) => !labels.has(normal(q.label)));
+
     const sample = this.onSampleData;
+    const id = `c_${createHash('sha256').update(JSON.stringify([input, ranked])).digest('hex').slice(0, 10)}`;
+    const title = ranked.length === 1 ? 'Home checked against your needs' : 'Homes checked against your needs';
+    notes.push('Availability is not confirmed. Check the listing before relying on it.');
+    await this.save({ id, title, sample, total_matches: ranked.length, ranked, notes });
     return {
-      text: join(sample && SAMPLE_WARNING, 'Availability is not confirmed: this home may not be on the market.', homeText(entry!), questionText(entry!)),
-      data: { ...entry!, sample, availability_confirmed: false, questions: questionsFor(entry!.checks) },
+      text: join(sample && SAMPLE_WARNING, `${title}, best fit first. search_id: ${id}`, ...notes, stray.length > 0 && `Not used, because no criterion has these labels: ${stray.map((q) => q.label).join(', ')}.`, ...ranked.map((e, i) => homeText(e, i + 1))),
+      data: { view: 'results', search_id: id, title, sample, total_matches: ranked.length, homes: ranked, notes, availability_confirmed: false },
+    };
+  }
+
+  private async locate(found: FoundHome): Promise<{ home: Home } | { problem: string }> {
+    let spot;
+    try {
+      spot = await this.services.geocoder.locate(found.address);
+    } catch {
+      return { problem: `Couldn't look up "${found.address}": the address service didn't respond. Try again in a minute.` };
+    }
+    // A city or street is not a home, so judging its centre would be made-up evidence.
+    if (spot?.precision !== 'address') {
+      return { problem: `Couldn't find "${found.address}". It needs a full street address with city and state.` };
+    }
+    const zip = /\b(\d{5})(?:-\d{4})?\s*$/.exec(found.address)?.[1];
+    if (zip && spot.zip && zip !== spot.zip) {
+      return { problem: `"${found.address}" matched a home in ZIP ${spot.zip} instead. Check the address.` };
+    }
+    const { address, listing_quotes: _, ...given } = found;
+    // Records cost listing budget, so only look one up when the caller knew nothing about the home.
+    const knowsNothing = given.price === undefined && given.bedrooms === undefined;
+    const record = knowsNothing ? await this.listings.record(address).catch(() => null) : null;
+    return {
+      home: {
+        ...(record ?? BLANK_HOME),
+        ...given,
+        id: homeId(address),
+        address,
+        city: spot.city,
+        state: spot.state,
+        zip: spot.zip,
+        lat: spot.lat,
+        lng: spot.lng,
+        url: found.url ?? null,
+        source: record?.source ?? 'Details from the listing or the user',
+      },
     };
   }
 
   private get onSampleData() {
     return this.services.places.source.startsWith('Sample');
+  }
+
+  private async save(search: SavedSearch) {
+    await this.searches.set(`search:${search.id}`, search);
+    if (Date.now() - this.lastPrune > HOUR) {
+      this.lastPrune = Date.now();
+      void this.searches.prune(SEARCH_LIFETIME).catch(() => undefined);
+    }
   }
 
   private guard(list: Criterion[]) {
@@ -238,7 +261,7 @@ export class HomeService {
 
   private async saved(id: string): Promise<SavedSearch> {
     const saved = await this.searches.get<SavedSearch>(`search:${id}`, SEARCH_LIFETIME);
-    if (!saved) throw new UserFacingError('That search has expired or the search_id is wrong. Call search_homes again.');
+    if (!saved) throw new UserFacingError('That search has expired or the search_id is wrong. Run the search or check again.');
     return saved;
   }
 
@@ -246,9 +269,38 @@ export class HomeService {
     const unique = [...new Set(ids)];
     const found = unique.map((id) => saved.ranked.find((e) => e.home.id === id));
     const missing = unique.filter((_, i) => !found[i]);
-    if (missing.length) throw new UserFacingError(`These home ids aren't in that search: ${missing.join(', ')}. Use ids returned by search_homes.`);
+    if (missing.length) throw new UserFacingError(`These home ids aren't in that search: ${missing.join(', ')}. Use the ids it returned.`);
     return found as EvaluatedHome[];
   }
+}
+
+type FoundHome = z.infer<typeof foundHome>;
+
+const normal = (text: string) => text.trim().toLowerCase();
+
+const homeId = (address: string) => `h_${createHash('sha256').update(normal(address)).digest('hex').slice(0, 8)}`;
+
+const BLANK_HOME: Omit<Home, 'id' | 'address' | 'city' | 'state' | 'zip' | 'lat' | 'lng' | 'url' | 'source'> = {
+  listing_type: null,
+  price: null,
+  property_type: null,
+  bedrooms: null,
+  bathrooms: null,
+  square_feet: null,
+  lot_square_feet: null,
+  year_built: null,
+  hoa_fee: null,
+  days_on_market: null,
+  features: {},
+  agent: null,
+  last_seen: null,
+};
+
+/** A claim can fill a gap, but never overrides something we checked. */
+function withClaim(check: Check, quotes: { label: string; quote: string }[]): Check {
+  if (check.status !== 'unknown') return check;
+  const quote = quotes.find((q) => normal(q.label) === normal(check.label))?.quote;
+  return quote ? { ...check, status: 'claimed', evidence: `The listing says: “${quote.trim()}”`, source: 'Listing text' } : check;
 }
 
 const join = (...parts: (string | null | false)[]) => parts.filter(Boolean).join('\n\n');
@@ -261,6 +313,7 @@ function extraFacts(home: Home): string {
     home.days_on_market !== null && `${home.days_on_market} days on market`,
     home.last_seen && `Last seen on the market: ${home.last_seen.slice(0, 10)}`,
     home.agent && `Listed by ${[home.agent.name, home.agent.office, home.agent.phone].filter(Boolean).join(', ')}`,
+    home.url && `Listing: ${home.url}`,
     `Source: ${home.source}`,
   ];
   return lines.filter(Boolean).join('\n');

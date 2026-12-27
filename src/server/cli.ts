@@ -15,7 +15,7 @@ const { service, mode } = createService(process.env);
 const html = await readFile(new URL('../ui/index.html', import.meta.url), 'utf8').catch(
   () => '<!doctype html><p>The cards have not been built. Run npm run build.</p>',
 );
-const makeServer = () => createServer(service, html);
+const makeServer = () => createServer(service, html, mode !== 'check-only');
 
 // stdout belongs to the protocol in stdio mode, so all logging goes to stderr.
 if (http) {
@@ -27,8 +27,8 @@ if (http) {
   });
   // Containers stop with SIGTERM, which Node ignores when it is the first process.
   for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => void close().then(() => process.exit(0)));
-  console.error(`homiegpt (${mode} data) is listening on http://localhost:${port}/mcp`);
+  console.error(`homiegpt (${mode} mode) is listening on http://localhost:${port}/mcp`);
 } else {
   serveStdio(makeServer);
-  console.error(`homiegpt (${mode} data) is ready on stdio`);
+  console.error(`homiegpt (${mode} mode) is ready on stdio`);
 }

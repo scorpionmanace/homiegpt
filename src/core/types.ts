@@ -107,10 +107,13 @@ export interface Home extends Point {
   features: Partial<Record<Feature, boolean>>;
   agent: { name: string | null; office: string | null; phone: string | null } | null;
   last_seen: string | null;
+  /** The page this home was found on, when it came from outside our listings. */
+  url: string | null;
   source: string;
 }
 
-export type CheckStatus = 'met' | 'missed' | 'unknown';
+/** 'claimed' means the listing says so and nothing has confirmed it. It never counts as met. */
+export type CheckStatus = 'met' | 'missed' | 'claimed' | 'unknown';
 
 export interface Check {
   label: string;
@@ -154,10 +157,16 @@ export interface RoutingService {
   /** Minutes from each origin, in order. null when no route exists. */
   driveMinutes(origins: Point[], destination: Point): Promise<(number | null)[]>;
 }
+export interface FloodZone {
+  zone: string;
+  /** FEMA's zone D means the risk was never studied, which is not the same as low. */
+  risk: 'high' | 'not_high' | 'undetermined';
+}
+
 export interface FloodService {
   readonly source: string;
   /** null when the area isn't mapped. */
-  zone(point: Point): Promise<{ zone: string; high_risk: boolean } | null>;
+  zone(point: Point): Promise<FloodZone | null>;
 }
 
 export interface Services {

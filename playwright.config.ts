@@ -22,6 +22,6 @@ export default defineConfig({
     // The built server, exactly as it ships.
     command: 'node dist/server/cli.js --http',
     url: `http://localhost:${PORT}/healthz`,
-    env: { PORT: String(PORT), RENTCAST_API_KEY: '', HOMIEGPT_DATA_DIR: mkdtempSync(join(tmpdir(), 'homiegpt-e2e-')) },
+    env: { PORT: String(PORT), HOMIEGPT_SAMPLE: '1', HOMIEGPT_DATA_DIR: mkdtempSync(join(tmpdir(), 'homiegpt-e2e-')) },
   },
 });
