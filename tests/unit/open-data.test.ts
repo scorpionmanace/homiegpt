@@ -133,9 +133,18 @@ describe('OsrmRouting', () => {
       return json({ durations: points.map((p) => [Number(p.split(',')[1]) * 60]) });
     }) as unknown as typeof fetch;
     const homes = Array.from({ length: 200 }, (_, i) => ({ lat: i / 10, lng: 5 }));
-    const minutes = await new OsrmRouting(store, f).driveMinutes(homes, to);
+    const minutes = await new OsrmRouting(store, f, 0).driveMinutes(homes, to);
     expect(sizes).toEqual([90, 90, 20]);
     minutes.forEach((m, i) => expect(m).toBeCloseTo(i / 10));
+  });
+  it('asks the second server the same question when the first is down or answers oddly', async () => {
+    for (const [lat, first] of [[5, () => json({}, 502)], [6, () => json({ code: 'InvalidQuery' })]] as const) {
+      const asked: string[] = [];
+      const f = (async (u: string) => { asked.push(u); return u.includes('project-osrm') ? first() : json({ durations: [[600]] }); }) as unknown as typeof fetch;
+      expect(await new OsrmRouting(store, f, 0).driveMinutes([{ lat, lng: 5 }], to)).toEqual([10]);
+      expect(asked.map((u) => u.split('/table')[0])).toEqual(['https://router.project-osrm.org', 'https://routing.openstreetmap.de/routed-car']);
+      expect(asked[0]!.split('/table')[1]).toBe(asked[1]!.split('/table')[1]);
+    }
   });
 });
 

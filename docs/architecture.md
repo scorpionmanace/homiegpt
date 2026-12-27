@@ -86,7 +86,10 @@ See [requirements.md](requirements.md).
 | 50 free listing requests a month | 24-hour cache and a hard stop |
 | Only the first 500 homes of a large city are loaded | Say so in the result; ZIP searches are more complete |
 | Public map services are shared and rate limited | Cache, batch, limit flood lookups, degrade to unknown |
-| Overpass servers go down or refuse some hosts | Two servers whose policies allow apps, tried in turn, at most four queries at once |
+| Map servers go down, hang or refuse some hosts | Two servers each for places and drive times. The second is asked when the first fails or takes over 4 seconds. A server that let us down goes last for 5 minutes |
+| Brief network errors | One retry for the address, flood and fire services |
+| One hanging service could hold up the answer | A check gives up on what's missing after 20 seconds, marks it unknown and returns the rest |
+| The services' own rules | One address search a second at OpenStreetMap, one drive-time request a second and four place queries at once per server |
 | Anyone can call a public server | Per-caller and overall rate limits, and a hard monthly stop on listing requests; add sign-in before wide release |
 | Commute times ignore traffic | Labelled as an estimate without traffic |
 | Fire zone maps cover California only, and leave out federal land | Unknown elsewhere, never "no hazard" |

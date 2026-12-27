@@ -7,6 +7,7 @@ import { rankHomes, type RankedResult } from '../core/search.js';
 import { exclusionText, homeFacts, homeText, questionsFor, score } from '../core/text.js';
 import { criterionSchema, LISTING_TYPES, PROPERTY_TYPES, type Check, type Criterion, type EvaluatedHome, type Home, type Services } from '../core/types.js';
 import { describeArea, UserFacingError, type ListingProvider } from '../providers/listings.js';
+import { withDeadline } from './deadline.js';
 import { HOUR, type FileStore } from '../providers/store.js';
 
 const criteria = z
@@ -61,6 +62,8 @@ export const checkInput = z.object({
 
 /** Enough for every page a search can return, without storing a whole city per search. */
 const SAVED_HOMES = 200;
+/** Assistants stop waiting for a tool sooner or later, so answer with what we have by then. */
+const CHECK_DEADLINE_MS = 20_000;
 const SEARCH_LIFETIME = 7 * 24 * HOUR;
 
 interface SavedSearch extends Pick<RankedResult, 'ranked' | 'notes'> {
@@ -205,14 +208,19 @@ export class HomeService {
   async check(input: z.infer<typeof checkInput>): Promise<Reply> {
     this.guard(input.criteria);
     const found = [...new Map(input.homes.map((h) => [homeId(h.address), h])).values()];
-    const located = await Promise.all(found.map((h) => this.locate(h)));
+    const started = Date.now();
+    const services = withDeadline(this.services, CHECK_DEADLINE_MS);
+    // Look up commute destinations meanwhile. The commute check asks again and gets the same answer without waiting.
+    for (const c of input.criteria) if (c.kind === 'commute') void services.geocoder.locate(c.to_address!).catch(() => undefined);
+    const located = await Promise.all(found.map((h) => this.locate(h, services)));
     const homes = located.flatMap((l) => ('home' in l ? [l.home] : []));
     const notes = located.flatMap((l) => ('problem' in l ? [l.problem] : []));
     if (homes.length === 0) throw new UserFacingError(notes.join(' '));
 
     const given = new Map(found.map((h) => [homeId(h.address), h]));
     const quotes = new Map(found.map((h) => [homeId(h.address), h.listing_quotes ?? []]));
-    const evaluated = await evaluate(homes, input.criteria, this.services);
+    const evaluated = await evaluate(homes, input.criteria, services);
+    console.error(`Checked ${homes.length} homes against ${input.criteria.length} needs in ${Date.now() - started} ms`);
     const ranked = rank(
       evaluated.map(({ home, checks }) => ({
         home,
@@ -235,10 +243,10 @@ export class HomeService {
     };
   }
 
-  private async locate(found: FoundHome): Promise<{ home: Home } | { problem: string }> {
+  private async locate(found: FoundHome, services: Services): Promise<{ home: Home } | { problem: string }> {
     let spot;
     try {
-      spot = await this.services.geocoder.locate(found.address);
+      spot = await services.geocoder.locate(found.address);
     } catch (error) {
       unavailable('address lookup', error);
       return { problem: `Couldn't look up "${found.address}": the address service didn't respond. Try again in a minute.` };
@@ -277,7 +285,8 @@ export class HomeService {
   }
 
   private async save(search: SavedSearch) {
-    await this.searches.set(`search:v2:${search.id}`, search);
+    // The cards already hold the homes, so a full disk only costs follow-up questions.
+    await this.searches.set(`search:v2:${search.id}`, search).catch((error: unknown) => console.error('Could not save the search:', error instanceof Error ? error.message : error));
     if (Date.now() - this.lastPrune > HOUR) {
       this.lastPrune = Date.now();
       void this.searches.prune(SEARCH_LIFETIME).catch(() => undefined);
