@@ -195,6 +195,19 @@ export function unavailable(source: string, error: unknown): Unsourced {
   return { status: 'unknown', evidence: "Couldn't be checked just now" };
 }
 
+const MILES = /(\d+(?:\.\d+)?|\.\d+)\s*-?\s*(?:miles?|mi)\b/i;
+const TIME = /\b(?:min(?:ute)?s?|hours?|hrs?)\b/i;
+
+/**
+ * Assistants sometimes turn "within 1.5 miles of work" into a drive time they made up, or say it can't be checked.
+ * The label holds the user's own words, so when it asks for miles to an address, that is what gets checked.
+ */
+export function asStated(c: Criterion): Criterion {
+  if ((c.kind !== 'commute' && c.kind !== 'unverifiable') || !c.to_address || TIME.test(c.label)) return c;
+  const miles = Number(MILES.exec(c.label)?.[1]);
+  return miles > 0 && miles <= 100 ? { label: c.label, importance: c.importance, kind: 'distance', to_address: c.to_address, max_miles: miles } : c;
+}
+
 async function verdictsFor(homes: Home[], c: Criterion, services: Services): Promise<Verdict[]> {
   switch (c.kind) {
     case 'listing_field':

@@ -63,7 +63,7 @@ See [requirements.md](requirements.md).
 
 **Claims are kept apart from facts.** When the assistant passes on a phrase from a listing, it is shown as the listing's claim. The server can't confirm the quote itself, so it never counts as met.
 
-**The assistant parses, the server checks.** The assistant turns "close to a supermarket" into a typed criterion. The server never calls a model, so it costs the same and behaves the same for every assistant.
+**The assistant parses, the server checks.** The assistant turns "close to a supermarket" into a typed criterion. The server never calls a model, so it costs the same and behaves the same for every assistant. When the two disagree, the user's words win: a need labelled in miles is checked in miles, even if the assistant sent a drive time.
 
 **Criteria are one flat object.** A union type per kind would be tidier in TypeScript, but nested unions in tool schemas are handled differently by different assistants. A flat object with a `kind` field, validated on the server, is the safer shape.
 

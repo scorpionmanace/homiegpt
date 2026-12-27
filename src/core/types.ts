@@ -51,7 +51,7 @@ export const criterionSchema = z
     kind: z
       .enum(['listing_field', 'feature', 'near_place', 'distance', 'commute', 'flood_zone', 'fire_zone', 'unverifiable'])
       .describe(
-        "How to check it. near_place: miles to the nearest place of one type, such as a supermarket. distance: miles to one particular address or landmark, such as an office. commute: minutes' drive to one. fire_zone covers California only. Use 'unverifiable' for anything the other kinds can't check, such as natural light or noise. Never drop a need.",
+        "How to check it. near_place: miles to the nearest place of one type, such as a supermarket. distance: miles to one particular address or landmark, such as an office. commute: minutes' drive to one. Never turn miles into minutes, or minutes into miles. fire_zone covers California only. Use 'unverifiable' for anything the other kinds can't check, such as natural light or noise. Never drop a need.",
       ),
     importance: z.enum(['must', 'nice']).describe("'must' only for a firm limit the user stated, such as a budget or number of bedrooms. 'nice' for softer words: near, close to, lots of, ideally"),
     field: z.enum(LISTING_FIELDS).optional().describe('For listing_field'),
