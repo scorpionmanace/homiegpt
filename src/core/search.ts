@@ -1,4 +1,5 @@
 import { evaluate } from './criteria.js';
+import { compareHomes, rank } from './rank.js';
 import type { Check, Criterion, EvaluatedHome, Home, Services } from './types.js';
 
 /** Flood and fire zones need one request per home, so they run on at most this many. */
@@ -19,24 +20,7 @@ export interface RankedResult {
   notes: string[];
 }
 
-const count = (checks: Check[], importance: Check['importance'], status: Check['status']) =>
-  checks.filter((c) => c.importance === importance && c.status === status).length;
-
-const missesAMust = (e: EvaluatedHome) => count(e.checks, 'must', 'missed') > 0;
-
-/** Fewest must-haves missed, then most confirmed, then nice-to-haves, then price. Claims only break ties. */
-export function compareHomes(a: EvaluatedHome, b: EvaluatedHome): number {
-  return (
-    count(a.checks, 'must', 'missed') - count(b.checks, 'must', 'missed') ||
-    count(b.checks, 'must', 'met') - count(a.checks, 'must', 'met') ||
-    count(b.checks, 'nice', 'met') - count(a.checks, 'nice', 'met') ||
-    count(a.checks, 'nice', 'missed') - count(b.checks, 'nice', 'missed') ||
-    count(b.checks, 'must', 'claimed') - count(a.checks, 'must', 'claimed') ||
-    count(b.checks, 'nice', 'claimed') - count(a.checks, 'nice', 'claimed') ||
-    (a.home.price ?? Infinity) - (b.home.price ?? Infinity) ||
-    a.home.id.localeCompare(b.home.id)
-  );
-}
+const missesAMust = (e: EvaluatedHome) => e.checks.some((c) => c.importance === 'must' && c.status === 'missed');
 
 /** Cheapest first. Homes that miss a must-have drop out before the next stage costs anything. */
 const STAGES: Criterion['kind'][][] = [['listing_field', 'feature', 'unverifiable'], ['near_place'], ['commute'], ['flood_zone', 'fire_zone']];
@@ -90,7 +74,7 @@ export async function rankHomes(homes: Home[], criteria: Criterion[], services: 
   }
 
   return {
-    ranked: alive.map(settle).sort(compareHomes),
+    ranked: rank(alive.map(settle)),
     considered: homes.length,
     exclusions: exclusionsFrom(excluded, criteria),
     notes,

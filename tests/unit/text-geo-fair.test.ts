@@ -47,10 +47,11 @@ describe('text', () => {
     expect(score([check({ status: 'claimed' })])).toBe('Meets 0 of 1, 1 claimed by the listing');
   });
   it('gives the full answer without UI', () => {
-    const t = homeText({ home: home(), checks: [check({ status: 'met', importance: 'must' })] }, 1);
-    expect(t).toContain('1. 1 Test St');
+    const t = homeText({ home: home(), checks: [check({ status: 'met', importance: 'must' })], rank: 1, why: 'Best' });
+    expect(t).toContain('#1 1 Test St');
+    expect(t).toContain('Why this rank: Best');
     expect(t).toContain('[met] Light (must-have): e');
-    expect(homeText({ home: home(), checks: [] })).toMatch(/^1 Test St/);
+    expect(homeText({ home: home(), checks: [], rank: 2 })).toMatch(/^#2 1 Test St/);
   });
   it('explains exclusions', () => {
     expect(exclusionText([])).toBeNull();

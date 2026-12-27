@@ -25,9 +25,9 @@ export function score(checks: Check[]): string {
 export const checkLine = (c: Check) =>
   `${MARK[c.status]} ${c.label} (${c.importance === 'must' ? 'must-have' : 'nice-to-have'}): ${c.evidence}`;
 
-export function homeText({ home, checks }: EvaluatedHome, position?: number): string {
-  const head = `${position === undefined ? '' : `${position}. `}${home.address} (id: ${home.id})${home.url ? ` ${home.url}` : ''}`;
-  return [head, homeFacts(home), score(checks), ...checks.map((c) => `- ${checkLine(c)}`)].join('\n');
+export function homeText({ home, checks, rank, why }: EvaluatedHome): string {
+  const head = `#${rank} ${home.address} (id: ${home.id})${home.url ? ` ${home.url}` : ''}`;
+  return [head, homeFacts(home), score(checks), why && `Why this rank: ${why}`, ...checks.map((c) => `- ${checkLine(c)}`)].filter(Boolean).join('\n');
 }
 
 export function exclusionText(exclusions: Exclusion[]): string | null {

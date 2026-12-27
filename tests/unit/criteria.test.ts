@@ -142,4 +142,12 @@ describe('fire zone', () => {
     const fire = { source: 'f', zone: async () => { throw new Error('down'); } };
     expect(await only({}, c, services({ fire }))).toMatchObject({ status: 'unknown', source: 'f', evidence: expect.stringContaining("Couldn't") });
   });
+
+it('gives each check a topic and a short value', async () => {
+  const field = (f: string, min = 0) => ({ label: f, kind: 'listing_field', field: f, min, importance: 'nice' }) as Criterion;
+  const h = { bedrooms: 0, bathrooms: 2.5, hoa_fee: 300, year_built: 1980, days_on_market: 1, lot_square_feet: 5000, square_feet: 1500 };
+  const [e] = await evaluate([home(h)], [...Object.keys(h).map((f) => field(f)), { label: 'x', kind: 'feature', feature: 'pool', importance: 'nice' }, { label: 'y', kind: 'commute', to_address: 'Z', max_minutes: 30, importance: 'nice' }], services());
+  expect(e!.checks.map((c) => [c.topic, c.short])).toEqual([
+    ['bedrooms', 'Studio'], ['bathrooms', '2.5 ba'], ['hoa_fee', '$300/mo'], ['year_built', '1980'], ['days_on_market', '1 day'], ['lot_square_feet', '5,000 sq ft'], ['square_feet', '1,500 sq ft'], ['pool', undefined], ['commute', '20 min'],
+  ]);
 });

@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { evaluate } from '../core/criteria.js';
 import { asksAboutResidents, FAIR_HOUSING_MESSAGE } from '../core/fair-housing.js';
-import { compareHomes, rankHomes, type RankedResult } from '../core/search.js';
+import { rank } from '../core/rank.js';
+import { rankHomes, type RankedResult } from '../core/search.js';
 import { exclusionText, homeFacts, homeText, questionsFor, score } from '../core/text.js';
 import { criterionSchema, LISTING_TYPES, PROPERTY_TYPES, type Check, type Criterion, type EvaluatedHome, type Home, type Services } from '../core/types.js';
 import { describeArea, UserFacingError, type ListingProvider } from '../providers/listings.js';
@@ -78,6 +79,8 @@ export interface Reply {
 
 const ON_SCREEN =
   "If your app displays cards, the user can already see these homes with prices, evidence and links: don't list them again, draw a map or call another display tool. Reply in a few sentences with the best fit and why, the main trade-off, and one question. If your app shows text only, include the homes and their links in your reply.";
+const KEEP_ORDER =
+  'The # numbers are the ranking the user sees. Keep this order and these numbers in your reply. If you would choose differently, recommend that home by its number and say why.';
 const SAMPLE_WARNING = 'SAMPLE DATA: these homes are invented for demonstration and are not real listings. Tell the user this.';
 
 export class HomeService {
@@ -128,7 +131,7 @@ export class HomeService {
         `${title}: ${result.ranked.length} of ${result.considered} homes fit${range}. search_id: ${id}`,
         ...result.notes,
         advice,
-        ...page.map((e, i) => homeText(e, input.offset + i + 1)),
+        ...page.map(homeText),
         page.length > 0 && 'Call show_homes with this search_id to display these homes.',
       ),
       data: {
@@ -151,7 +154,8 @@ export class HomeService {
       text: join(
         saved.sample && SAMPLE_WARNING,
         `${saved.title}: ${homes.length} of ${saved.total_matches} matches.`,
-        ...homes.map((e, i) => homeText(e, i + 1)),
+        KEEP_ORDER,
+        ...homes.map(homeText),
       ),
       data: { view: 'results', search_id: saved.id, title: saved.title, sample: saved.sample, total_matches: saved.total_matches, homes, notes: saved.notes },
     };
@@ -166,14 +170,15 @@ export class HomeService {
         saved.sample && SAMPLE_WARNING,
         `Comparing ${homes.length} homes`,
         ON_SCREEN,
-        homes.map((e, i) => `${i + 1}. ${e.home.address}: ${homeFacts(e.home)}. ${score(e.checks)}`).join('\n'),
+        KEEP_ORDER,
+        homes.map((e) => `#${e.rank} ${e.home.address}: ${homeFacts(e.home)}. ${score(e.checks)}`).join('\n'),
         labels
-          .map((label, row) => [label, ...homes.map((e, i) => `- Home ${i + 1}: ${e.checks[row]!.status}, ${e.checks[row]!.evidence}`)].join('\n'))
+          .map((label, row) => [label, ...homes.map((e) => `- #${e.rank}: ${e.checks[row]!.status}, ${e.checks[row]!.evidence}`)].join('\n'))
           .join('\n'),
       ),
       data: { view: 'comparison', search_id: saved.id, title: saved.title, sample: saved.sample, total_matches: saved.total_matches, homes, notes: [] },
       // Lets the user go back to all the homes when the comparison is the first thing shown.
-      meta: { all_homes: saved.ranked.length <= 10 ? saved.ranked : [...new Set([...homes, ...saved.ranked.slice(0, 5)])] },
+      meta: { all_homes: saved.ranked.length <= 10 ? saved.ranked : saved.ranked.filter((e, i) => i < 5 || homes.includes(e)) },
     };
   }
 
@@ -197,12 +202,12 @@ export class HomeService {
     const given = new Map(found.map((h) => [homeId(h.address), h]));
     const quotes = new Map(found.map((h) => [homeId(h.address), h.listing_quotes ?? []]));
     const evaluated = await evaluate(homes, input.criteria, this.services);
-    const ranked = evaluated
-      .map(({ home, checks }) => ({
+    const ranked = rank(
+      evaluated.map(({ home, checks }) => ({
         home,
         checks: checks.map((c, i) => withClaim(withOrigin(c, input.criteria[i]!, given.get(home.id)!), quotes.get(home.id)!)),
-      }))
-      .sort(compareHomes);
+      })),
+    );
 
     const labels = new Set(input.criteria.map((c) => normal(c.label)));
     const stray = found.flatMap((h) => h.listing_quotes ?? []).filter((q) => !labels.has(normal(q.label)));
@@ -214,7 +219,7 @@ export class HomeService {
     await this.save({ id, title, sample, total_matches: ranked.length, ranked, notes });
     return {
       text: join(sample && SAMPLE_WARNING, `${title}, best fit first. search_id: ${id}`,
-        ON_SCREEN, ...notes, stray.length > 0 && `Not used, because no criterion has these labels: ${stray.map((q) => q.label).join(', ')}.`, ...ranked.map((e, i) => homeText(e, i + 1))),
+        ON_SCREEN, KEEP_ORDER, ...notes, stray.length > 0 && `Not used, because no criterion has these labels: ${stray.map((q) => q.label).join(', ')}.`, ...ranked.map(homeText)),
       data: { view: 'results', search_id: id, title, sample, total_matches: ranked.length, homes: ranked, notes, availability_confirmed: false },
     };
   }
@@ -260,7 +265,7 @@ export class HomeService {
   }
 
   private async save(search: SavedSearch) {
-    await this.searches.set(`search:${search.id}`, search);
+    await this.searches.set(`search:v2:${search.id}`, search);
     if (Date.now() - this.lastPrune > HOUR) {
       this.lastPrune = Date.now();
       void this.searches.prune(SEARCH_LIFETIME).catch(() => undefined);
@@ -272,7 +277,7 @@ export class HomeService {
   }
 
   private async saved(id: string): Promise<SavedSearch> {
-    const saved = await this.searches.get<SavedSearch>(`search:${id}`, SEARCH_LIFETIME);
+    const saved = await this.searches.get<SavedSearch>(`search:v2:${id}`, SEARCH_LIFETIME);
     if (!saved) throw new UserFacingError('That search has expired or the search_id is wrong. Run the search or check again.');
     return saved;
   }
@@ -282,7 +287,8 @@ export class HomeService {
     const found = unique.map((id) => saved.ranked.find((e) => e.home.id === id));
     const missing = unique.filter((_, i) => !found[i]);
     if (missing.length) throw new UserFacingError(`These home ids aren't in that search: ${missing.join(', ')}. Use the ids it returned.`);
-    return found as EvaluatedHome[];
+    // Always in rank order, whatever order the ids came in.
+    return (found as EvaluatedHome[]).sort((a, b) => a.rank! - b.rank!);
   }
 }
 
@@ -320,7 +326,7 @@ function withOrigin(check: Check, criterion: Criterion, found: FoundHome): Check
 function withClaim(check: Check, quotes: { label: string; quote: string }[]): Check {
   if (check.status !== 'unknown') return check;
   const quote = quotes.find((q) => normal(q.label) === normal(check.label))?.quote;
-  return quote ? { ...check, status: 'claimed', evidence: `The listing says: “${quote.trim()}”`, source: 'Listing text' } : check;
+  return quote ? { ...check, status: 'claimed', short: 'Listing says', evidence: `The listing says: “${quote.trim()}”`, source: 'Listing text' } : check;
 }
 
 const join = (...parts: (string | null | false)[]) => parts.filter(Boolean).join('\n\n');

@@ -84,7 +84,7 @@ describe.each(Object.entries(connectors))('over %s', (_name, connect) => {
     expect((await call('show_homes', { search_id, home_ids: [ids[1]] })).structuredContent!.homes).toHaveLength(1);
     const compared = await call('compare_homes', { search_id, home_ids: ids });
     expect(compared.structuredContent).toMatchObject({ view: 'comparison' });
-    expect(compared.content[0]!.text).toContain('- Home 3:');
+    expect(compared.content[0]!.text).toContain('- #3:');
     const details = await call('get_home_details', { search_id, home_id: ids[0] });
     expect(details.content[0]!.text).toContain('Natural light');
     const checked = await call('check_homes', { homes: [{ address: homes[0].home.address, price: homes[0].home.price }], criteria });

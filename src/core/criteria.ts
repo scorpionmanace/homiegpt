@@ -1,7 +1,7 @@
 import { boxAround, nearest } from './geo.js';
 import type { Check, Criterion, EvaluatedHome, FireService, FloodZone, Home, ListingField, NumericField, Services } from './types.js';
 
-type Verdict = Pick<Check, 'status' | 'evidence' | 'source' | 'question'>;
+type Verdict = Pick<Check, 'status' | 'evidence' | 'source' | 'question' | 'value' | 'short'>;
 
 const FIELD_NAMES: Record<ListingField, string> = {
   price: 'price',
@@ -49,6 +49,28 @@ export function formatField(field: NumericField, value: number): string {
   }
 }
 
+/** The same value, short enough to scan. */
+export function shortField(field: NumericField, value: number): string {
+  switch (field) {
+    case 'bedrooms':
+      return value === 0 ? 'Studio' : `${value} bd`;
+    case 'bathrooms':
+      return `${value} ba`;
+    case 'hoa_fee':
+      return `$${number.format(value)}/mo`;
+    case 'year_built':
+      return String(value);
+    case 'days_on_market':
+      return `${value} day${value === 1 ? '' : 's'}`;
+    case 'lot_square_feet':
+      return `${number.format(value)} sq ft`;
+    default:
+      return formatField(field, value);
+  }
+}
+
+const LOWER_IS_BETTER: ListingField[] = ['price', 'hoa_fee'];
+
 function checkListingField(home: Home, c: Criterion): Verdict {
   const field = c.field!;
   const value = home[field];
@@ -56,17 +78,17 @@ function checkListingField(home: Home, c: Criterion): Verdict {
   if (value === null) return { status: 'unknown', evidence: `No ${FIELD_NAMES[field]} given`, source };
   if (field === 'property_type') {
     const met = (c.one_of as string[]).includes(value as string);
-    return { status: met ? 'met' : 'missed', evidence: value as string, source };
+    return { status: met ? 'met' : 'missed', evidence: value as string, short: value as string, source };
   }
   const n = value as number;
   const met = (c.min === undefined || n >= c.min) && (c.max === undefined || n <= c.max);
-  return { status: met ? 'met' : 'missed', evidence: formatField(field, n), source };
+  return { status: met ? 'met' : 'missed', evidence: formatField(field, n), short: shortField(field, n), source, ...(LOWER_IS_BETTER.includes(field) && { value: n }) };
 }
 
 function checkFeature(home: Home, c: Criterion): Verdict {
   const has = home.features[c.feature!];
   if (has === undefined) return { status: 'unknown', evidence: `No record of a ${c.feature}, either way`, source: home.source };
-  return { status: has ? 'met' : 'missed', evidence: has ? `Has ${c.feature}` : `No ${c.feature}`, source: home.source };
+  return { status: has ? 'met' : 'missed', evidence: has ? `Has ${c.feature}` : `No ${c.feature}`, short: has ? 'Yes' : 'No', source: home.source };
 }
 
 const all = (homes: Home[], verdict: Verdict): Verdict[] => homes.map(() => verdict);
@@ -77,11 +99,13 @@ async function checkNearPlace(homes: Home[], c: Criterion, services: Services): 
   const places = await services.places.find(c.category!, boxAround(homes, c.max_miles!));
   return homes.map((home) => {
     const hit = nearest(home, places);
-    if (!hit) return { status: 'missed', evidence: `No ${name} mapped within ${c.max_miles} miles`, source };
+    if (!hit) return { status: 'missed', evidence: `No ${name} mapped within ${c.max_miles} miles`, short: 'None near', source };
     return {
       status: hit.miles <= c.max_miles! ? 'met' : 'missed',
       evidence: `${hit.miles.toFixed(1)} miles to ${hit.place.name}, in a straight line (limit: ${c.max_miles})`,
       source,
+      short: `${hit.miles.toFixed(1)} mi`,
+      value: hit.miles,
     };
   });
 }
@@ -98,14 +122,16 @@ async function checkCommute(homes: Home[], c: Criterion, services: Services): Pr
           status: m <= c.max_minutes! ? 'met' : 'missed',
           evidence: `About ${Math.round(m)} minutes' drive to ${destination.matched}, without traffic`,
           source,
+          short: `${Math.round(m)} min`,
+          value: m,
         },
   );
 }
 
 const FLOOD_VERDICTS: Record<FloodZone['risk'], (zone: string) => Omit<Verdict, 'source'>> = {
-  high: (zone) => ({ status: 'missed', evidence: `Flood zone ${zone}: high risk` }),
-  not_high: (zone) => ({ status: 'met', evidence: `Flood zone ${zone}: not high risk` }),
-  undetermined: (zone) => ({ status: 'unknown', evidence: `Flood zone ${zone}: FEMA hasn't determined the risk` }),
+  high: (zone) => ({ status: 'missed', evidence: `Flood zone ${zone}: high risk`, short: 'High risk' }),
+  not_high: (zone) => ({ status: 'met', evidence: `Flood zone ${zone}: not high risk`, short: 'Not high' }),
+  undetermined: (zone) => ({ status: 'unknown', evidence: `Flood zone ${zone}: FEMA hasn't determined the risk`, short: 'Not studied' }),
 };
 
 type Unsourced = Omit<Verdict, 'source'>;
@@ -116,8 +142,8 @@ const floodVerdict = (z: FloodZone | null): Unsourced =>
 /** The state rates how hazardous an area is. It isn't a forecast for one home, so the wording stays with the zone. */
 function fireVerdict(zone: Awaited<ReturnType<FireService['zone']>>): Unsourced {
   if (zone === null) return { status: 'unknown', evidence: 'Fire zones are only checked in California' };
-  if (zone === 'none') return { status: 'met', evidence: "Outside California's mapped fire hazard zones" };
-  return { status: zone === 'Moderate' ? 'met' : 'missed', evidence: `${zone} fire hazard zone` };
+  if (zone === 'none') return { status: 'met', evidence: "Outside California's mapped fire hazard zones", short: 'None mapped' };
+  return { status: zone === 'Moderate' ? 'met' : 'missed', evidence: `${zone} fire hazard zone`, short: zone };
 }
 
 /** Hazard maps take one request per home, so ask for a few at a time. */
@@ -143,7 +169,7 @@ async function verdictsFor(homes: Home[], c: Criterion, services: Services): Pro
       return homes.map((h) => checkFeature(h, c));
     case 'unverifiable': {
       const question = c.question ?? `Can you tell me about this: ${c.label}?`;
-      return all(homes, { status: 'unknown', evidence: `Not in the data. Ask: ${question}`, source: 'none', question });
+      return all(homes, { status: 'unknown', evidence: `Not in the data. Ask: ${question}`, short: 'Ask agent', source: 'none', question });
     }
     case 'near_place':
       return checkNearPlace(homes, c, services).catch(() =>
@@ -160,12 +186,19 @@ async function verdictsFor(homes: Home[], c: Criterion, services: Services): Pro
   }
 }
 
+function topicOf(c: Criterion): string {
+  if (c.kind === 'listing_field') return c.field!;
+  if (c.kind === 'feature') return c.feature!;
+  if (c.kind === 'near_place') return c.category!;
+  return c.kind;
+}
+
 /** Judges every criterion against every home. A failing service gives unknowns, never an error. */
 export async function evaluate(homes: Home[], criteria: Criterion[], services: Services): Promise<EvaluatedHome[]> {
   if (homes.length === 0) return [];
   const columns = await Promise.all(criteria.map((c) => verdictsFor(homes, c, services)));
   return homes.map((home, row) => ({
     home,
-    checks: criteria.map((c, col) => ({ label: c.label, importance: c.importance, ...columns[col]![row]! })),
+    checks: criteria.map((c, col) => ({ label: c.label, importance: c.importance, topic: topicOf(c), ...columns[col]![row]! })),
   }));
 }
