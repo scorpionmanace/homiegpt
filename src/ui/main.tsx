@@ -10,7 +10,7 @@ import './styles.css';
 import { allHomes, readView, type ViewData } from './types.js';
 
 const MAX_COMPARE = 4;
-const STATUS_WORDS: Record<CheckStatus, string> = { met: 'Met', missed: 'Missed', claimed: 'Listing says', unknown: 'Unknown' };
+const STATUS_WORDS: Record<CheckStatus, string> = { met: 'Met', missed: 'Missed', claimed: 'Claimed, not confirmed', unknown: 'Unknown' };
 
 function StatusIcon({ status }: { status: CheckStatus }) {
   const paths: Record<CheckStatus, string> = {
@@ -79,12 +79,12 @@ function Actions({ home, sample, app, onAsk }: { home: Home; sample: boolean; ap
       {canOpen && home.url && action('listing', 'Listing', 'Listing:', open(home.url))}
       {canOpen && action('street', 'Street', 'Street View:', open(streetView(home)))}
       {canOpen && action('map', 'Map', 'Map:', open(mapLink(home)))}
-      {onAsk && action('question', 'Ask', 'Ask the agent about', onAsk)}
+      {onAsk && action('question', 'Ask', 'Ask the chat about', onAsk)}
     </div>
   );
 }
 
-const shortOf = (c: Check) => c.short ?? STATUS_WORDS[c.status];
+const shortOf = (c: Check) => c.short ?? 'No data';
 
 function Needs({ title, checks, open }: { title: string | null; checks: Check[]; open: boolean }) {
   if (checks.length === 0) return null;
@@ -115,7 +115,7 @@ function DetailsButton({ open, onToggle, about }: { open: boolean; onToggle: () 
   );
 }
 
-function Card({ entry, sample, picked, canPick, onPick, onAsk, app }: { entry: EvaluatedHome; sample: boolean; picked: boolean; canPick: boolean; onPick: () => void; onAsk: (() => void) | null; app: App }) {
+function Card({ entry, best, sample, picked, canPick, onPick, onAsk, app }: { entry: EvaluatedHome; best: boolean; sample: boolean; picked: boolean; canPick: boolean; onPick: () => void; onAsk: (() => void) | null; app: App }) {
   const { home, checks, why } = entry;
   const [open, setOpen] = useState(false);
   const musts = checks.filter((c) => c.importance === 'must');
@@ -125,7 +125,7 @@ function Card({ entry, sample, picked, canPick, onPick, onAsk, app }: { entry: E
     <li className={`card${picked ? ' picked' : ''}`}>
       <div className="rank">
         <b>#{entry.rank}</b>
-        <span>{entry.rank === 1 && 'Best fit'}</span>
+        {best && <span>Best fit</span>}
         <label className="pick">
           <input type="checkbox" checked={picked} disabled={!canPick} onChange={onPick} />
           Compare
@@ -154,6 +154,8 @@ function Card({ entry, sample, picked, canPick, onPick, onAsk, app }: { entry: E
   );
 }
 
+const missesAMust = (e: EvaluatedHome) => e.checks.some((c) => c.importance === 'must' && c.status === 'missed');
+
 function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare: (ids: string[], order: EvaluatedHome[]) => Promise<string | null> }) {
   const [need, setNeed] = useState<number | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
@@ -171,7 +173,7 @@ function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare
     const name = (e: EvaluatedHome) => `#${e.rank} ${e.home.address} (id: ${e.home.id})`;
     const chosen = order.filter((e) => ids.includes(e.home.id));
     const text = [
-      by === null ? null : `The user re-ranked search ${data.search_id} by "${labels[by]}". Use this order from now on: ${order.map(name).join('; ')}.`,
+      by === null ? null : `The user re-ranked search ${data.search_id} by "${labels[by]}". Use this order from now on: ${order.map(name).join('; ')}. These numbers replace the # numbers in tool results.`,
       chosen.length ? `The user selected these homes from search ${data.search_id}: ${chosen.map(name).join('; ')}` : 'The user has no homes selected.',
     ];
     app.updateModelContext({ content: [{ type: 'text', text: text.filter(Boolean).join('\n') }] }).catch(() => undefined);
@@ -186,6 +188,7 @@ function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare
     setError(sent.isError ? "Couldn't send that. Type the question in the chat." : null);
   };
   const toggle = (id: string) => {
+    setError(null);
     const next = picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id];
     setPicked(next);
     tellAssistant(homes, need, next);
@@ -210,15 +213,20 @@ function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare
         </div>
       )}
       {/* A new order starts from its first card, so remount instead of keeping the scroll position. */}
-      <ul key={need ?? 'all'} className="cards" tabIndex={0} aria-label="Homes">
+      <ul key={need ?? 'all'} className="cards" tabIndex={0} aria-label={need === null ? 'Homes, by overall fit' : `Homes, ranked by ${labels[need]}`}>
         {homes.map((e) => (
-          <Card key={e.home.id} entry={e} sample={data.sample} app={app} picked={picked.includes(e.home.id)} canPick={picked.includes(e.home.id) || picked.length < MAX_COMPARE} onPick={() => toggle(e.home.id)} onAsk={app.getHostCapabilities()?.message ? () => void ask(e.home) : null} />
+          <Card key={e.home.id} entry={e} best={need === null && homes.length > 1 && e.rank === 1 && !missesAMust(e)} sample={data.sample} app={app} picked={picked.includes(e.home.id)} canPick={picked.includes(e.home.id) || picked.length < MAX_COMPARE} onPick={() => toggle(e.home.id)} onAsk={app.getHostCapabilities()?.message ? () => void ask(e.home) : null} />
         ))}
       </ul>
+      {error && (
+        <p className="quiet" role="alert">
+          {error}
+        </p>
+      )}
       {data.homes.length > 1 && (
         <div className="bar">
           <span className="quiet" aria-live="polite">
-            {error ?? (picked.length < 2 ? 'Pick two or more homes to compare' : `${picked.length} homes picked`)}
+            {picked.length < 2 ? 'Pick two or more homes to compare' : `${picked.length} homes picked`}
           </span>
           <button className="primary" disabled={picked.length < 2 || busy} onClick={() => void compare()}>
             {busy ? 'Comparing…' : 'Compare'}

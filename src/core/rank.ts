@@ -33,7 +33,10 @@ const STATUS_ORDER: Check['status'][] = ['met', 'claimed', 'unknown', 'missed'];
 const byNeed = (need: number, label: string): Rule => ({
   compare: (a, b) => {
     const [x, y] = [a.checks[need]!, b.checks[need]!];
-    return STATUS_ORDER.indexOf(x.status) - STATUS_ORDER.indexOf(y.status) || (x.value ?? 0) - (y.value ?? 0);
+    const status = STATUS_ORDER.indexOf(x.status) - STATUS_ORDER.indexOf(y.status);
+    if (status || x.value === y.value) return status;
+    // No size means nothing was found in range, which is worse than any size.
+    return (x.value ?? Infinity) - (y.value ?? Infinity);
   },
   above: `Better on “${label}” than #`,
   below: `Behind # on “${label}”`,

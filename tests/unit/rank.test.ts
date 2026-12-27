@@ -30,6 +30,10 @@ describe('rank', () => {
     expect(rank(homes, 0)[0]!.why).toBe('Better on “drive” than #2');
     expect(rank(homes, 0)[1]!.why).toBe('Behind #1 on “drive”');
   });
+  it('puts a home with nothing nearby below one just past the limit', () => {
+    const homes = [entry('nothing', 1, check('shop', 'missed')), entry('far', 9, check('shop', 'missed', 'nice', 1.1)), entry('alsoNothing', 2, check('shop', 'missed'))];
+    expect(rank(homes, 0).map((e) => e.home.id)).toEqual(['far', 'nothing', 'alsoNothing']);
+  });
   it('never lets a chosen need outrank a missed must-have', () => {
     const homes = [entry('missed', 1, check('m', 'missed', 'must'), check('n', 'met')), entry('ok', 9, check('m', 'met', 'must'), check('n', 'missed'))];
     expect(rank(homes, 1).map((e) => e.home.id)).toEqual(['ok', 'missed']);
