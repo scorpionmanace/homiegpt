@@ -47,7 +47,17 @@ export async function getJson<T>(doFetch: Fetch, url: string, { init, timeoutMs 
   return body;
 }
 
-/** Keeps within a service's rules: at most `atOnce` requests together, started at least `gapMs` apart. */
+/** We have too many requests waiting. Says nothing about the server's health. */
+export class TooBusy extends Error {
+  constructor() {
+    super('too many requests waiting');
+  }
+}
+
+/**
+ * Keeps within a service's rules: at most `atOnce` requests together, started at least `gapMs` apart.
+ * Nobody waits in line longer than `maxWaitMs`. Otherwise one busy caller could hold up everyone after them.
+ */
 export class Pace {
   private readonly lanes: Promise<unknown>[];
   private turn = 0;
@@ -56,16 +66,22 @@ export class Pace {
   constructor(
     atOnce: number,
     private readonly gapMs = 0,
+    private readonly maxWaitMs = 10_000,
   ) {
     this.lanes = Array.from({ length: atOnce }, () => Promise.resolve());
   }
 
-  run<T>(work: () => Promise<T>): Promise<T> {
+  run<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const joined = Date.now();
     const lane = this.turn++ % this.lanes.length;
     const result = this.lanes[lane]!.then(async () => {
+      // Checked before taking a turn, so requests nobody needs any more cost the others no time.
+      signal?.throwIfAborted();
+      if (Date.now() - joined > this.maxWaitMs) throw new TooBusy();
       const start = Math.max(Date.now(), this.nextStart);
       this.nextStart = start + this.gapMs;
       if (start > Date.now()) await sleep(start - Date.now());
+      signal?.throwIfAborted();
       return work();
     });
     this.lanes[lane] = result.catch(() => undefined);
@@ -98,6 +114,7 @@ export class ServerPool<S extends Server> {
     const stop = new AbortController();
     const problems: string[] = [];
     const running = new Set<S>();
+    const startedAt = new Map<S, number>();
 
     return new Promise<T>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -112,20 +129,23 @@ export class ServerPool<S extends Server> {
         running.add(server);
         timer = setTimeout(startNext, this.patienceMs);
         server.pace
-          .run(() => (stop.signal.aborted ? Promise.reject(new Error('no longer needed')) : request(server, stop.signal)))
+          .run(() => {
+            startedAt.set(server, Date.now());
+            return request(server, stop.signal);
+          }, stop.signal)
           .then(
             (answer) => {
               clearTimeout(timer);
               running.delete(server);
-              // Still running means slower than a server asked later.
-              for (const slow of running) if (line.indexOf(slow) < line.indexOf(server)) rest(slow);
+              // Slow means it had our request that long. Time spent in our own line isn't its fault.
+              for (const other of running) if (Date.now() - (startedAt.get(other) ?? Infinity) >= this.patienceMs) rest(other);
               resolve(answer);
               stop.abort();
             },
             (error: unknown) => {
               if (stop.signal.aborted) return;
               running.delete(server);
-              rest(server);
+              if (!(error instanceof TooBusy)) rest(server);
               problems.push(`${new URL(server.url).host}: ${describe(error)}`);
               startNext();
             },

@@ -63,7 +63,7 @@ export const checkInput = z.object({
 /** Enough for every page a search can return, without storing a whole city per search. */
 const SAVED_HOMES = 200;
 /** Assistants stop waiting for a tool sooner or later, so answer with what we have by then. */
-const CHECK_DEADLINE_MS = 20_000;
+const DEADLINE_MS = 20_000;
 const SEARCH_LIFETIME = 7 * 24 * HOUR;
 
 interface SavedSearch extends Pick<RankedResult, 'ranked' | 'notes'> {
@@ -114,7 +114,7 @@ export class HomeService {
     }
     this.guard(input.criteria);
     const area = await this.listings.load(input, input.listing_type);
-    const result = await rankHomes(area.homes, input.criteria, this.services);
+    const result = await rankHomes(area.homes, input.criteria, withDeadline(this.services, DEADLINE_MS));
     if (area.homes.length === 0) {
       result.notes.push(`No listings came back for ${describeArea(input)}. Check the spelling, or try a ZIP code.`);
     }
@@ -146,6 +146,7 @@ export class HomeService {
         ...result.notes,
         advice,
         ...page.map(homeText),
+        credit(page),
         page.length > 0 && 'Call show_homes with this search_id to display these homes.',
       ),
       data: {
@@ -190,6 +191,7 @@ export class HomeService {
         labels
           .map((label, row) => [label, ...homes.map((e) => `- #${e.rank}: ${e.checks[row]!.status}, ${e.checks[row]!.evidence}`)].join('\n'))
           .join('\n'),
+        credit(homes),
       ),
       data: { view: 'comparison', search_id: saved.id, title: saved.title, sample: saved.sample, total_matches: saved.total_matches, homes, notes: [] },
       // Lets the user go back to all the homes when the comparison is the first thing shown.
@@ -201,7 +203,7 @@ export class HomeService {
     const saved = await this.saved(input.search_id);
     const [entry] = this.pick(saved, [input.home_id]);
     return {
-      text: join(saved.sample && SAMPLE_WARNING, homeText(entry!), extraFacts(entry!.home), questionText(entry!)),
+      text: join(saved.sample && SAMPLE_WARNING, homeText(entry!), extraFacts(entry!.home), questionText(entry!), credit([entry!])),
       data: { ...entry!, sample: saved.sample, questions: questionsFor(entry!.checks) },
     };
   }
@@ -210,7 +212,7 @@ export class HomeService {
     this.guard(input.criteria);
     const found = [...new Map(input.homes.map((h) => [homeId(h.address), h])).values()];
     const started = Date.now();
-    const services = withDeadline(this.services, CHECK_DEADLINE_MS);
+    const services = withDeadline(this.services, DEADLINE_MS);
     // Look up commute destinations meanwhile. The commute check asks again and gets the same answer without waiting.
     for (const c of input.criteria) if (c.kind === 'commute') void services.geocoder.locate(c.to_address!).catch(() => undefined);
     const located = await Promise.all(found.map((h) => this.locate(h, services)));

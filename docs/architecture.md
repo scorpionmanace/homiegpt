@@ -75,7 +75,7 @@ See [requirements.md](requirements.md).
 
 **Files, not a database.** Areas and searches are cached as JSON files. That suits a single instance and a local install. Move to Postgres when there is more than one instance.
 
-**Everything ships as single files.** The cards are one HTML file built with React. Preact would save about 200 KB, but only 0.16 seconds on a slow device, so it wasn't worth running code on a library other than the one it's checked against. The server is one JavaScript file with its libraries inside, so a container starts faster after sleeping. A test fails if the cards grow past 500 KB.
+**Everything ships as single files.** The cards are one HTML file built with React. Preact would save about 200 KB, but only 0.16 seconds on a slow device, so it wasn't worth running code on a library other than the one it's checked against. The server is one JavaScript file with its libraries inside and their licences beside it, so a container starts faster after sleeping. A test fails if the cards grow past 500 KB.
 
 **UI follows the open MCP Apps standard.** There is no ChatGPT-only code path.
 
@@ -89,8 +89,9 @@ See [requirements.md](requirements.md).
 | Only the first 500 homes of a large city are loaded | Say so in the result; ZIP searches are more complete |
 | Public map services are shared and rate limited | Cache, batch, limit flood lookups, degrade to unknown |
 | Map servers go down, hang or refuse some hosts | Two servers each for places and drive times. The second is asked when the first fails or takes over 4 seconds. A server that let us down goes last for 5 minutes |
+| One busy caller could fill the queue for a map service | Nobody waits in line longer than 10 seconds, so the queue clears itself |
 | Brief network errors | One retry for the address, flood and fire services |
-| One hanging service could hold up the answer | A check gives up on what's missing after 20 seconds, marks it unknown and returns the rest |
+| One hanging service could hold up the answer | A check or search gives up on what's missing after 20 seconds, marks it unknown and returns the rest |
 | The services' own rules | One address search a second at OpenStreetMap, one drive-time request a second and four place queries at once per server |
 | Anyone can call a public server | Per-caller and overall rate limits, and a hard monthly stop on listing requests; add sign-in before wide release |
 | Commute times ignore traffic | Labelled as an estimate without traffic |

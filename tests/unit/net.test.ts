@@ -55,6 +55,30 @@ describe('Pace', () => {
   };
   it('limits how many run together', async () => expect(await starts(new Pace(2), 4)).toEqual([0, 0, 100, 100]));
   it('keeps a gap between starts', async () => expect(await starts(new Pace(4, 1_000), 3)).toEqual([0, 1_000, 2_000]));
+  it('turns away whoever has waited too long, so one busy caller cannot hold up the rest', async () => {
+    const pace = new Pace(1, 1_000, 3_000);
+    const work = vi.fn(async () => 'done');
+    const all = Promise.allSettled(Array.from({ length: 60 }, () => pace.run(work)));
+    await vi.advanceTimersByTimeAsync(1_000);
+    const later = pace.run(async () => 'mine');
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(await later).toBe('mine');
+    expect((await all).filter((r) => r.status === 'rejected').length).toBeGreaterThan(50);
+    expect(work.mock.calls.length).toBeLessThan(6);
+  });
+  it('gives the turn of a cancelled request to the next one', async () => {
+    const pace = new Pace(1, 1_000);
+    const stop = new AbortController();
+    const work = vi.fn(async () => 'x');
+    const first = pace.run(work);
+    const cancelled = expect(pace.run(work, stop.signal)).rejects.toThrow();
+    const last = pace.run(work);
+    stop.abort();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await cancelled;
+    expect(await Promise.all([first, last])).toEqual(['x', 'x']);
+    expect(work).toHaveBeenCalledTimes(2);
+  });
   it('carries on after a failure', async () => {
     const pace = new Pace(1);
     await expect(pace.run(async () => { throw new Error('no'); })).rejects.toThrow('no');
@@ -105,6 +129,32 @@ describe('ServerPool', () => {
     await vi.advanceTimersByTimeAsync(1_200);
     await first;
     void ask();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(asked).toEqual(['a', 'b', 'a']);
+  });
+  it('does not blame a server for time spent in our own line', async () => {
+    const [a, b] = [{ url: 'https://a.test/', pace: new Pace(4, 3_000) }, server('b')];
+    const pool = new ServerPool([a, b], 1_000);
+    const asked: string[] = [];
+    const ask = () => pool.ask((s) => { asked.push(s === a ? 'a' : 'b'); return after(100, 'x'); });
+    const both = Promise.all([ask(), ask()]);
+    await vi.advanceTimersByTimeAsync(1_200);
+    await both;
+    expect(asked).toEqual(['a', 'b']);
+    await vi.advanceTimersByTimeAsync(5_000);
+    void ask();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(asked.at(-1)).toBe('a');
+  });
+  it('asks the other server when the line is too long, and keeps trusting the first', async () => {
+    const [a, b] = [{ url: 'https://a.test/', pace: new Pace(1, 0, 500) }, server('b')];
+    const pool = new ServerPool([a, b], 60_000);
+    const asked: string[] = [];
+    const ask = (ms: number) => pool.ask((s) => { asked.push(s === a ? 'a' : 'b'); return after(ms, 'x'); });
+    const both = Promise.all([ask(1_000), ask(100)]);
+    await vi.advanceTimersByTimeAsync(1_100);
+    await both;
+    void ask(100);
     await vi.advanceTimersByTimeAsync(1);
     expect(asked).toEqual(['a', 'b', 'a']);
   });
