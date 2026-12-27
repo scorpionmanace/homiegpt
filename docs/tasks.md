@@ -16,13 +16,16 @@ One pull request per piece of functionality, each with its own tests.
 | 10 | California fire hazard zones | F2 |
 | 11 | Render setup | F8 |
 | 12 | Clearer unknowns; check homes before naming them | F3 |
+| 13 | README with screenshots and diagrams | — |
+| 14 | Work well on a free host | F5 |
+| 15 | Rate limits | N5 |
 
 ## Next
 
 - [x] Run the live smoke test on the free data services (Dec 26, 2026)
 - [ ] Run it with a real RentCast key
 - [x] Try real searches in ChatGPT through a temporary tunnel (Dec 27, 2026)
-- [ ] Deploy to a permanent address
+- [x] Deploy to a permanent address
 - [ ] Test the prompts in Claude and Gemini
 - [ ] Search homes that aren't on the market, using property records
 - [ ] Add rental listings straight from property managers, where their terms allow it

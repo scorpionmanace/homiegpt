@@ -48,6 +48,18 @@ In ChatGPT on the web: Plugins → Add → Add custom MCP server. Use the printe
 | `HOMIEGPT_SAMPLE` | off | `1` uses invented homes and maps, offline |
 | `RENTCAST_MONTHLY_LIMIT` | `45` | Hard stop for listing requests |
 | `HOMIEGPT_DATA_DIR` | `~/.homiegpt` | Cache location. Mount a disk here |
+| `HOMIEGPT_CHECKS_PER_MINUTE` | `30` | Searches and checks a minute for everyone together. One caller gets a third. `0` turns limits off |
 | `PORT` | `8787` | HTTP port |
+
+### Rate limits
+
+A public server has no sign-in, so it limits use in two places. Counts are per minute and kept in memory.
+
+| Limit | One caller | Everyone |
+| --- | --- | --- |
+| Searches and checks, which reach the map services | 10 | 30 |
+| All requests | 120 | 600 |
+
+Over the first limit, the assistant is told to wait and by how long. Over the second, the server answers 429. Callers are told apart by the address Cloudflare reports, which Render provides. On a host without Cloudflare, only the limit for everyone can be relied on. The local package and the demo have no limits.
 
 Never commit the key. Set it in the host's secret settings.

@@ -39,7 +39,19 @@ async function reply(work: Promise<Reply>): Promise<CallToolResult> {
 }
 
 /** Without a listing source, the assistant finds homes and the server only checks them. */
-export function createServer(service: HomeService, uiHtml: string, hasListings = true): McpServer {
+export function createServer(
+  service: HomeService,
+  uiHtml: string,
+  hasListings = true,
+  /** Asked before any work that reaches the map or listing services. Returns 0 to go ahead, or seconds to wait. */
+  admit: () => number = () => 0,
+): McpServer {
+  const limited = (work: () => Promise<Reply>) => {
+    const wait = admit();
+    if (wait === 0) return reply(work());
+    const text = `Too many homes are being checked right now. Tell the user, and try again in ${wait} seconds. Don't present unchecked homes in the meantime.`;
+    return { content: [{ type: 'text' as const, text }], isError: true };
+  };
   const server = new McpServer({ name: 'homiegpt', title: 'Homie', version: VERSION }, { instructions: instructions(hasListings) });
   const ui = { ui: { resourceUri: UI_URI } };
 
@@ -53,7 +65,7 @@ export function createServer(service: HomeService, uiHtml: string, hasListings =
         inputSchema: searchInput,
         annotations: readOnly,
       },
-      (args) => reply(service.search(args)),
+      (args) => limited(() => service.search(args)),
     );
     registerAppTool(
       server,
@@ -101,7 +113,7 @@ export function createServer(service: HomeService, uiHtml: string, hasListings =
       annotations: readOnly,
       _meta: ui,
     },
-    (args) => reply(service.check(args)),
+    (args) => limited(() => service.check(args)),
   );
   registerAppResource(server, 'Homes', UI_URI, { mimeType: RESOURCE_MIME_TYPE }, async () => ({
     contents: [{ uri: UI_URI, mimeType: RESOURCE_MIME_TYPE, text: uiHtml, _meta: { ui: { prefersBorder: true } } }],

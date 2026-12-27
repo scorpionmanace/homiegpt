@@ -150,7 +150,7 @@ The end-to-end tests run the cards in a real browser and scan them for accessibi
 - Fire zones cover California only, without federal land. They rate the area, not one home or its insurance, and a city may have adopted a stricter map.
 - No school ratings. Distance to a school works; the 1–10 scores on listing sites are licensed data.
 - Prices, sizes and quotes are what the assistant read on the listing page. The server can't confirm them.
-- The public map services have usage limits, and the server has no sign-in or rate limit. Add both before a wide release.
+- The public map services have usage limits, so a hosted server allows 30 checks a minute in total. A wide release would need its own map services and a sign-in.
 - One server instance at a time: the cache is on disk.
 
 ## What's next
