@@ -18,12 +18,13 @@ One pull request per piece of functionality, each with its own tests.
 | 12 | Clearer unknowns; check homes before naming them | F3 |
 | 13 | README with screenshots and diagrams | — |
 | 14 | Work well on a free host | F5 |
-| 15 | Rate limits | N5 |
+| 15 | Rate limits | N5, N10 |
 | 16 | Nearby places from servers that accept apps, with a backup | N4 |
 | 17 | ESLint and Git hooks | — |
-| 18 | Faster checks that survive outages | N4 |
-| 19 | Keyboard, screen reader, high contrast and large text fixes; OpenStreetMap credit | — |
+| 18 | Faster checks that survive outages | N4, N8 |
+| 19 | Keyboard, screen reader, high contrast and large text fixes; OpenStreetMap credit | N9 |
 | 20 | Bundled server for a faster cold start | — |
+| 21 | Clearer description, privacy notes and up-to-date requirements | — |
 
 ## Next
 

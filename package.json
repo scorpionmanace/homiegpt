@@ -1,7 +1,7 @@
 {
   "name": "homiegpt",
   "version": "0.1.0",
-  "description": "Find US homes by any criteria from ChatGPT, Claude or Gemini. Every match comes with evidence.",
+  "description": "Check real US homes against anything you need, from ChatGPT or any MCP assistant. Every answer shows its evidence.",
   "license": "MIT",
   "type": "module",
   "repository": "github:scorpionmanace/homiegpt",
