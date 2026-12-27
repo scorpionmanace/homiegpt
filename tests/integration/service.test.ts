@@ -158,7 +158,10 @@ describe('check homes found elsewhere', () => {
 
 it('credits OpenStreetMap in the text too, only when its data was used', async () => {
   const address = '1 Main St, San Jose, CA';
-  const s = new HomeService(new NoListings(), services({ places: { source: 'OpenStreetMap', find: async () => [] } }), new FileStore(await mkdtemp(join(tmpdir(), 'hg-'))));
+  const s = new HomeService(new NoListings(), services({
+    geocoder: { locate: async (matched) => ({ lat: 37.4, lng: -122.1, matched, city: 'San Jose', state: 'CA', zip: '', precision: 'address' }) },
+    places: { source: 'OpenStreetMap', find: async () => [] },
+  }), new FileStore(await mkdtemp(join(tmpdir(), 'hg-'))));
   const near = { label: 'Shop', kind: 'near_place', category: 'supermarket', max_miles: 1, importance: 'nice' } as const;
   const light = { label: 'Light', kind: 'unverifiable', importance: 'nice' } as const;
   expect((await s.check({ homes: [{ address }], criteria: [near] })).text).toContain('© OpenStreetMap contributors');
