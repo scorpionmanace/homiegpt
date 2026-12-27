@@ -64,7 +64,8 @@ export function shortField(field: NumericField, value: number): string {
       return `${value} day${value === 1 ? '' : 's'}`;
     case 'lot_square_feet':
       return `${number.format(value)} sq ft`;
-    default:
+    case 'price':
+    case 'square_feet':
       return formatField(field, value);
   }
 }
@@ -156,10 +157,10 @@ function fireVerdict(zone: FireZone | null): Unsourced {
   return { status: zone === 'Moderate' ? 'met' : 'missed', evidence: `${zone} fire hazard zone`, short: zone };
 }
 
-/** Hazard maps take one request per home, so ask for a few at a time. */
+/** Hazard maps take one request per home. Eight at a time covers a whole check in one go, without flooding the services. */
 async function checkZones<T>(homes: Home[], service: { source: string; zone: (home: Home) => Promise<T> }, judge: (zone: T) => Unsourced): Promise<Verdict[]> {
   const verdicts: Verdict[] = [];
-  const batch = 5;
+  const batch = 8;
   for (let i = 0; i < homes.length; i += batch) {
     const checks = homes.slice(i, i + batch).map((h) =>
       service.zone(h).then(judge, (error: unknown) => unavailable(service.source, error)),

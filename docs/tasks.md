@@ -20,6 +20,10 @@ One pull request per piece of functionality, each with its own tests.
 | 14 | Work well on a free host | F5 |
 | 15 | Rate limits | N5 |
 | 16 | Nearby places from servers that accept apps, with a backup | N4 |
+| 17 | ESLint and Git hooks | — |
+| 18 | Faster checks that survive outages | N4 |
+| 19 | Keyboard, screen reader, high contrast and large text fixes; OpenStreetMap credit | — |
+| 20 | Bundled server for a faster cold start | — |
 
 ## Next
 

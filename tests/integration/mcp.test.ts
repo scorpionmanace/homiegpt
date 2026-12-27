@@ -31,7 +31,7 @@ const connectors = {
   stdio: async () => {
     const client = new Client({ name: 'test', version: '1' });
     await client.connect(
-      new StdioClientTransport({ command: process.execPath, args: ['--import', 'tsx', 'src/server/cli.ts'], env: { ...process.env, HOMIEGPT_DATA_DIR: dir, HOMIEGPT_SAMPLE: '1' } as Record<string, string>, stderr: 'ignore' }),
+      new StdioClientTransport({ command: process.execPath, args: ['--import', 'tsx', 'src/server/cli.ts'], env: { ...process.env, HOMIEGPT_DATA_DIR: dir, HOMIEGPT_SAMPLE: '1' }, stderr: 'ignore' }),
     );
     return client;
   },
@@ -129,11 +129,11 @@ describe('http routes', () => {
       });
     const init = await post({ id: 1, method: 'initialize', params: { protocolVersion, capabilities: {}, clientInfo: { name: 't', version: '1' } } });
     expect(init.headers.get('content-type')).toContain('application/json');
-    expect(((await init.json()) as any).result.protocolVersion).toBe(protocolVersion);
+    expect(((await init.json())).result.protocolVersion).toBe(protocolVersion);
     expect((await post({ method: 'notifications/initialized' })).status).toBe(202);
     const list = await post({ id: 2, method: 'tools/list' });
     expect(list.headers.get('content-type')).toContain('application/json');
-    expect(((await list.json()) as any).result.tools).toHaveLength(5);
+    expect(((await list.json())).result.tools).toHaveLength(5);
   });
   it('stops reading an endless upload', async () => {
     let sent = 0;

@@ -7,6 +7,7 @@ import { rankHomes, type RankedResult } from '../core/search.js';
 import { exclusionText, homeFacts, homeText, questionsFor, score } from '../core/text.js';
 import { criterionSchema, LISTING_TYPES, PROPERTY_TYPES, type Check, type Criterion, type EvaluatedHome, type Home, type Services } from '../core/types.js';
 import { describeArea, UserFacingError, type ListingProvider } from '../providers/listings.js';
+import { withDeadline } from './deadline.js';
 import { HOUR, type FileStore } from '../providers/store.js';
 
 const criteria = z
@@ -61,6 +62,8 @@ export const checkInput = z.object({
 
 /** Enough for every page a search can return, without storing a whole city per search. */
 const SAVED_HOMES = 200;
+/** Assistants stop waiting for a tool sooner or later, so answer with what we have by then. */
+const DEADLINE_MS = 20_000;
 const SEARCH_LIFETIME = 7 * 24 * HOUR;
 
 interface SavedSearch extends Pick<RankedResult, 'ranked' | 'notes'> {
@@ -111,7 +114,7 @@ export class HomeService {
     }
     this.guard(input.criteria);
     const area = await this.listings.load(input, input.listing_type);
-    const result = await rankHomes(area.homes, input.criteria, this.services);
+    const result = await rankHomes(area.homes, input.criteria, withDeadline(this.services, DEADLINE_MS));
     if (area.homes.length === 0) {
       result.notes.push(`No listings came back for ${describeArea(input)}. Check the spelling, or try a ZIP code.`);
     }
@@ -143,6 +146,7 @@ export class HomeService {
         ...result.notes,
         advice,
         ...page.map(homeText),
+        credit(page),
         page.length > 0 && 'Call show_homes with this search_id to display these homes.',
       ),
       data: {
@@ -167,6 +171,7 @@ export class HomeService {
         `${saved.title}: ${homes.length} of ${saved.total_matches} matches.`,
         KEEP_ORDER,
         ...homes.map(homeText),
+        credit(homes),
       ),
       data: { view: 'results', search_id: saved.id, title: saved.title, sample: saved.sample, total_matches: saved.total_matches, homes, notes: saved.notes },
     };
@@ -186,6 +191,7 @@ export class HomeService {
         labels
           .map((label, row) => [label, ...homes.map((e) => `- #${e.rank}: ${e.checks[row]!.status}, ${e.checks[row]!.evidence}`)].join('\n'))
           .join('\n'),
+        credit(homes),
       ),
       data: { view: 'comparison', search_id: saved.id, title: saved.title, sample: saved.sample, total_matches: saved.total_matches, homes, notes: [] },
       // Lets the user go back to all the homes when the comparison is the first thing shown.
@@ -197,7 +203,7 @@ export class HomeService {
     const saved = await this.saved(input.search_id);
     const [entry] = this.pick(saved, [input.home_id]);
     return {
-      text: join(saved.sample && SAMPLE_WARNING, homeText(entry!), extraFacts(entry!.home), questionText(entry!)),
+      text: join(saved.sample && SAMPLE_WARNING, homeText(entry!), extraFacts(entry!.home), questionText(entry!), credit([entry!])),
       data: { ...entry!, sample: saved.sample, questions: questionsFor(entry!.checks) },
     };
   }
@@ -205,14 +211,19 @@ export class HomeService {
   async check(input: z.infer<typeof checkInput>): Promise<Reply> {
     this.guard(input.criteria);
     const found = [...new Map(input.homes.map((h) => [homeId(h.address), h])).values()];
-    const located = await Promise.all(found.map((h) => this.locate(h)));
+    const started = Date.now();
+    const services = withDeadline(this.services, DEADLINE_MS);
+    // Look up commute destinations meanwhile. The commute check asks again and gets the same answer without waiting.
+    for (const c of input.criteria) if (c.kind === 'commute') void services.geocoder.locate(c.to_address!).catch(() => undefined);
+    const located = await Promise.all(found.map((h) => this.locate(h, services)));
     const homes = located.flatMap((l) => ('home' in l ? [l.home] : []));
     const notes = located.flatMap((l) => ('problem' in l ? [l.problem] : []));
     if (homes.length === 0) throw new UserFacingError(notes.join(' '));
 
     const given = new Map(found.map((h) => [homeId(h.address), h]));
     const quotes = new Map(found.map((h) => [homeId(h.address), h.listing_quotes ?? []]));
-    const evaluated = await evaluate(homes, input.criteria, this.services);
+    const evaluated = await evaluate(homes, input.criteria, services);
+    console.error(`Checked ${homes.length} homes against ${input.criteria.length} needs in ${Date.now() - started} ms`);
     const ranked = rank(
       evaluated.map(({ home, checks }) => ({
         home,
@@ -230,15 +241,15 @@ export class HomeService {
     await this.save({ id, title, sample, total_matches: ranked.length, ranked, notes });
     return {
       text: join(sample && SAMPLE_WARNING, `${title}. search_id: ${id}`,
-        guidance(ranked), KEEP_ORDER, ...notes, stray.length > 0 && `Not used, because no criterion has these labels: ${stray.map((q) => q.label).join(', ')}.`, ...ranked.map(homeText)),
+        guidance(ranked), KEEP_ORDER, ...notes, stray.length > 0 && `Not used, because no criterion has these labels: ${stray.map((q) => q.label).join(', ')}.`, ...ranked.map(homeText), credit(ranked)),
       data: { view: 'results', search_id: id, title, sample, total_matches: ranked.length, homes: ranked, notes, availability_confirmed: false },
     };
   }
 
-  private async locate(found: FoundHome): Promise<{ home: Home } | { problem: string }> {
+  private async locate(found: FoundHome, services: Services): Promise<{ home: Home } | { problem: string }> {
     let spot;
     try {
-      spot = await this.services.geocoder.locate(found.address);
+      spot = await services.geocoder.locate(found.address);
     } catch (error) {
       unavailable('address lookup', error);
       return { problem: `Couldn't look up "${found.address}": the address service didn't respond. Try again in a minute.` };
@@ -277,7 +288,8 @@ export class HomeService {
   }
 
   private async save(search: SavedSearch) {
-    await this.searches.set(`search:v2:${search.id}`, search);
+    // The cards already hold the homes, so a full disk only costs follow-up questions.
+    await this.searches.set(`search:v2:${search.id}`, search).catch((error: unknown) => console.error('Could not save the search:', error instanceof Error ? error.message : error));
     if (Date.now() - this.lastPrune > HOUR) {
       this.lastPrune = Date.now();
       void this.searches.prune(SEARCH_LIFETIME).catch(() => undefined);
@@ -340,6 +352,10 @@ function withClaim(check: Check, quotes: { label: string; quote: string }[]): Ch
   const quote = quotes.find((q) => normal(q.label) === normal(check.label))?.quote;
   return quote ? { ...check, status: 'claimed', short: 'Listing says', evidence: `The listing says: “${quote.trim()}”`, source: 'Listing text' } : check;
 }
+
+/** For assistants that can't show the cards, which carry the same credit. */
+const credit = (homes: EvaluatedHome[]) =>
+  homes.some((e) => e.checks.some((c) => c.source.includes('OpenStreetMap'))) && 'Map data © OpenStreetMap contributors (openstreetmap.org/copyright). Credit them if you present this without the cards.';
 
 const join = (...parts: (string | null | false)[]) => parts.filter(Boolean).join('\n\n');
 

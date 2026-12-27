@@ -2,8 +2,8 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Criterion, Home, Services } from '../../src/core/types.js';
-import type { ListingProvider } from '../../src/providers/listings.js';
+import type { Criterion, Home, Services, EvaluatedHome } from '../../src/core/types.js';
+import { NoListings, type ListingProvider } from '../../src/providers/listings.js';
 import { FileStore } from '../../src/providers/store.js';
 import { HomeService } from '../../src/server/service.js';
 import { home, maxPrice, services } from '../helpers.js';
@@ -154,4 +154,22 @@ describe('check homes found elsewhere', () => {
     const broke = make([], { record: async () => { throw new Error('budget'); } }, at('address'));
     expect(checksOf(await broke.check({ homes: [{ address }], criteria: [beds] })).checks[0]!.status).toBe('unknown');
   });
+});
+
+it('credits OpenStreetMap in the text too, only when its data was used', async () => {
+  const address = '1 Main St, San Jose, CA';
+  const s = new HomeService(new NoListings(), services({
+    geocoder: { locate: async (matched) => ({ lat: 37.4, lng: -122.1, matched, city: 'San Jose', state: 'CA', zip: '', precision: 'address' }) },
+    places: { source: 'OpenStreetMap', find: async () => [] },
+  }), new FileStore(await mkdtemp(join(tmpdir(), 'hg-'))));
+  const near = { label: 'Shop', kind: 'near_place', category: 'supermarket', max_miles: 1, importance: 'nice' } as const;
+  const light = { label: 'Light', kind: 'unverifiable', importance: 'nice' } as const;
+  const credit = '© OpenStreetMap contributors';
+  const { text, data } = await s.check({ homes: [{ address }, { address: '2 Main St, San Jose, CA' }], criteria: [near] });
+  expect(text).toContain(credit);
+  const search_id = data.search_id as string;
+  const home_ids = (data.homes as EvaluatedHome[]).map((e) => e.home.id);
+  expect((await s.compare({ search_id, home_ids })).text).toContain(credit);
+  expect((await s.details({ search_id, home_id: home_ids[0]! })).text).toContain(credit);
+  expect((await s.check({ homes: [{ address }], criteria: [light] })).text).not.toContain('©');
 });

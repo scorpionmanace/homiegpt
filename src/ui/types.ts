@@ -11,7 +11,7 @@ export interface ViewData {
 }
 
 const areHomes = (list: unknown): list is EvaluatedHome[] =>
-  Array.isArray(list) && list.every((e) => e?.home && typeof e.home.id === 'string' && Array.isArray(e.checks));
+  Array.isArray(list) && list.every((e: Partial<EvaluatedHome> | null) => typeof e?.home?.id === 'string' && Array.isArray(e.checks));
 
 /** The full set behind a comparison, so the user can go back to it. */
 export function allHomes(meta: unknown): EvaluatedHome[] | null {
