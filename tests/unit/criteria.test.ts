@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { evaluate, formatField } from '../../src/core/criteria.js';
-import { criterionSchema, type Criterion } from '../../src/core/types.js';
+import { criterionSchema, type Criterion, type FloodZone } from '../../src/core/types.js';
 import { home, maxPrice, services } from '../helpers.js';
 
 const only = async (h: Parameters<typeof home>[0], c: Criterion, s = services()) =>
@@ -72,7 +72,7 @@ describe('near a place', () => {
   const c: Criterion = { label: 'Groceries', kind: 'near_place', category: 'supermarket', max_miles: 0.5, importance: 'must' };
   const at = (lat: number) => services({ places: { source: 'Test map', find: async () => [{ name: 'Far', lat: 38, lng: -121.9 }, { name: 'Shop', lat, lng: -121.9 }] } });
   it('uses the nearest place', async () => {
-    expect(await only({}, c, at(37.303))).toMatchObject({ status: 'met', evidence: '0.2 miles to Shop, in a straight line' });
+    expect(await only({}, c, at(37.303))).toMatchObject({ status: 'met', evidence: '0.2 miles to Shop, in a straight line (limit: 0.5)' });
     expect((await only({}, c, at(37.32))).status).toBe('missed');
   });
   it('says nothing is mapped rather than nothing exists', async () => {
@@ -96,15 +96,16 @@ describe('commute', () => {
 
 describe('flood zone', () => {
   const c: Criterion = { label: 'No flood risk', kind: 'flood_zone', importance: 'must' };
-  const zone = (z: { zone: string; high_risk: boolean } | null) => services({ flood: { source: 'f', zone: async () => z } });
+  const zone = (z: FloodZone | null) => services({ flood: { source: 'f', zone: async () => z } });
   it.each([
-    [{ zone: 'AE', high_risk: true }, 'missed'],
-    [{ zone: 'X', high_risk: false }, 'met'],
+    [{ zone: 'AE', risk: 'high' }, 'missed'],
+    [{ zone: 'X', risk: 'not_high' }, 'met'],
+    [{ zone: 'D', risk: 'undetermined' }, 'unknown'],
     [null, 'unknown'],
-  ])('%o is %s', async (z, status) => expect((await only({}, c, zone(z))).status).toBe(status));
+  ] as [FloodZone | null, string][])('%o is %s', async (z, status) => expect((await only({}, c, zone(z))).status).toBe(status));
   it('keeps results in order across batches when some lookups fail', async () => {
     const homes = Array.from({ length: 12 }, (_, i) => home({ id: `h${i}`, lat: i }));
-    const flood = { source: 'f', zone: async (p: { lat: number }) => { if (p.lat === 7) throw new Error('down'); return { zone: `Z${p.lat}`, high_risk: false }; } };
+    const flood = { source: 'f', zone: async (p: { lat: number }) => { if (p.lat === 7) throw new Error('down'); return { zone: `Z${p.lat}`, risk: 'not_high' as const }; } };
     const out = await evaluate(homes, [c], services({ flood }));
     expect(out[11]!.checks[0]!.evidence).toContain('Z11');
     expect(out[7]!.checks[0]!.status).toBe('unknown');

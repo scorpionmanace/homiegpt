@@ -4,6 +4,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { NoListings } from '../../src/providers/listings.js';
 import { createService, readNumber } from '../../src/server/config.js';
 import { startHttp } from '../../src/server/http.js';
 import { createServer, UI_URI } from '../../src/server/mcp.js';
@@ -15,7 +16,7 @@ let http: Awaited<ReturnType<typeof startHttp>>;
 let url: string;
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'hg-'));
-  const { service } = createService({ HOMIEGPT_DATA_DIR: dir });
+  const { service } = createService({ HOMIEGPT_DATA_DIR: dir, HOMIEGPT_SAMPLE: '1' });
   http = await startHttp(() => createServer(service, '<!doctype html><title>cards</title>'), 0, '<h1>preview</h1>');
   url = `http://localhost:${http.port}`;
 });
@@ -30,7 +31,7 @@ const connectors = {
   stdio: async () => {
     const client = new Client({ name: 'test', version: '1' });
     await client.connect(
-      new StdioClientTransport({ command: process.execPath, args: ['--import', 'tsx', 'src/server/cli.ts'], env: { ...process.env, HOMIEGPT_DATA_DIR: dir, RENTCAST_API_KEY: '' } as Record<string, string>, stderr: 'ignore' }),
+      new StdioClientTransport({ command: process.execPath, args: ['--import', 'tsx', 'src/server/cli.ts'], env: { ...process.env, HOMIEGPT_DATA_DIR: dir, HOMIEGPT_SAMPLE: '1' } as Record<string, string>, stderr: 'ignore' }),
     );
     return client;
   },
@@ -50,16 +51,16 @@ describe.each(Object.entries(connectors))('over %s', (_name, connect) => {
   afterAll(() => client.close());
   const call = async (name: string, args: object) => (await client.callTool({ name, arguments: args as Record<string, unknown> })) as unknown as Result;
 
-  it('offers five read-only tools, and UI only on the two that display', async () => {
+  it('offers five read-only tools, and UI only on the three that display', async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['check_home', 'compare_homes', 'get_home_details', 'search_homes', 'show_homes']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['check_homes', 'compare_homes', 'get_home_details', 'search_homes', 'show_homes']);
     for (const t of tools) expect(t.annotations?.readOnlyHint).toBe(true);
     const withUi = tools.filter((t) => (t._meta as any)?.ui?.resourceUri === UI_URI).map((t) => t.name);
-    expect(withUi.sort()).toEqual(['compare_homes', 'show_homes']);
+    expect(withUi.sort()).toEqual(['check_homes', 'compare_homes', 'show_homes']);
   });
-  it('keeps the search schema flat, for assistants that struggle with unions', async () => {
+  it('keeps the schemas flat, for assistants that struggle with unions', async () => {
     const { tools } = await client.listTools();
-    expect(JSON.stringify(tools.find((t) => t.name === 'search_homes')!.inputSchema)).not.toMatch(/anyOf|oneOf|allOf/);
+    for (const t of tools) expect(JSON.stringify(t.inputSchema)).not.toMatch(/anyOf|oneOf|allOf/);
   });
   it('serves the cards as an MCP App', async () => {
     const { contents } = await client.readResource({ uri: UI_URI });
@@ -86,15 +87,17 @@ describe.each(Object.entries(connectors))('over %s', (_name, connect) => {
     expect(compared.content[0]!.text).toContain('- Home 3:');
     const details = await call('get_home_details', { search_id, home_id: ids[0] });
     expect(details.content[0]!.text).toContain('Natural light');
-    const checked = await call('check_home', { address: homes[0].home.address, criteria });
+    const checked = await call('check_homes', { homes: [{ address: homes[0].home.address, price: homes[0].home.price }], criteria });
     expect(checked.structuredContent).toMatchObject({ availability_confirmed: false, sample: true });
   });
   it('returns advice, not a crash, for bad requests', async () => {
-    expect(await call('show_homes', { search_id: 'nope' })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('search_homes again') }] });
+    expect(await call('show_homes', { search_id: 'nope' })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('expired') }] });
     expect((await call('search_homes', { city: 'Boise', state: 'ID', listing_type: 'sale', criteria: [] })).content[0]!.text).toContain('San Jose');
     for (const address of ['1 Real Street, Boise, ID', '99999 Nowhere Blvd, San Jose, CA']) {
-      expect((await call('check_home', { address, criteria })).content[0]!.text).toContain('sample addresses');
+      expect(await call('check_homes', { homes: [{ address }], criteria })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("Couldn't find") }] });
     }
+    const badLink = await call('check_homes', { homes: [{ address: '1 A St, X, CA', url: 'javascript:alert(1)' }], criteria });
+    expect(badLink.isError).toBe(true);
     const invalid = await call('search_homes', { zip: '95100', listing_type: 'sale', criteria: [{ label: 'x', kind: 'commute', importance: 'must' }] });
     expect(invalid.isError).toBe(true);
     expect(invalid.content[0]!.text).toContain('needs to_address');
@@ -164,9 +167,22 @@ it('hides unexpected errors from the assistant', async () => {
 });
 
 describe('config', () => {
-  it('uses live data only when a key is set', () => {
-    expect(createService({}).mode).toBe('sample');
-    expect(createService({ RENTCAST_API_KEY: 'k', HOMIEGPT_DATA_DIR: dir }).mode).toBe('live');
+  it('uses invented homes only when asked to', () => {
+    expect(createService({ HOMIEGPT_SAMPLE: '1' }).mode).toBe('sample');
+    expect(createService({}).mode).toBe('check-only');
+    expect(createService({ RENTCAST_API_KEY: 'k', HOMIEGPT_DATA_DIR: dir }).mode).toBe('full');
+  });
+  it('without listings, offers no search and tells the assistant to find homes itself', async () => {
+    const { service } = createService({ HOMIEGPT_DATA_DIR: dir });
+    const s = await startHttp(() => createServer(service, '', false), 0);
+    const client = new Client({ name: 't', version: '1' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://localhost:${s.port}/mcp`)));
+    expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual(['check_homes', 'compare_homes', 'get_home_details']);
+    expect(client.getInstructions()).toContain('search the web');
+    await expect(service.search({ zip: '95123', listing_type: 'sale', criteria: [] })).rejects.toThrow('no listing source');
+    expect(await new NoListings().record()).toBeNull();
+    await client.close();
+    await s.close();
   });
   it('rejects bad numbers', () => {
     expect(readNumber({}, 'PORT', 1)).toBe(1);

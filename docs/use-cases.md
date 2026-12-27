@@ -11,7 +11,8 @@ Each use case names the tools it exercises and the test that covers it.
 | U5 | "Nothing fits. What should I give up?" | The must-have excluding the most homes, and how many would return | `search_homes` |
 | U6 | "Compare the top three" | A grid of homes against the user's criteria | `compare_homes` |
 | U7 | "Tell me more about the second one" | All facts, checks and questions to ask | `get_home_details` |
-| U8 | "Is 123 Main St any good for me?" | The same checks on one address, with availability marked as not confirmed | `check_home` |
+| U8 | "Is 123 Main St any good for me?" | The same checks on one address, with availability marked as not confirmed | `check_homes` |
+| U10 | "Find me a 3-bed in San Jose near groceries with lots of light", with no listing key | The assistant finds real homes on the web, then the server verifies them and shows cards | web search, `check_homes` |
 | U9 | "Find a neighborhood with people like me" | A clear refusal, and objective criteria offered instead | none |
 
 ## A good first conversation

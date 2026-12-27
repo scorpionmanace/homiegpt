@@ -27,3 +27,12 @@ export class UserFacingError extends Error {}
 export function describeArea(area: Area): string {
   return area.zip ?? `${area.city}, ${area.state}`;
 }
+
+export class NoListings implements ListingProvider {
+  async load(): Promise<AreaListings> {
+    throw new UserFacingError('This server has no listing source. Find homes on the web, then call check_homes.');
+  }
+  async record(): Promise<Home | null> {
+    return null;
+  }
+}

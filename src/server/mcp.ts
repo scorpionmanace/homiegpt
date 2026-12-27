@@ -6,13 +6,20 @@ import { checkInput, compareInput, detailsInput, searchInput, showInput, type Ho
 export const UI_URI = 'ui://homiegpt/homes.html';
 export const VERSION = '0.1.0';
 
-export const INSTRUCTIONS = `Helps someone find a US home that fits their life.
+const FIND_YOURSELF = `This server has no listings of its own. When the user wants to find homes, search the web for real, current listings yourself, then call check_homes with up to six candidates.`;
+const FIND_HERE = `To find homes, call search_homes, then show_homes to display the results. Refine by calling search_homes again with the full, updated list of criteria. For homes found elsewhere, use check_homes.`;
 
-Search as soon as you know a place and whether they want to buy or rent. Use sensible defaults, say what you assumed, then ask the one question that would narrow the results most.
-Turn every need into a criterion. When a need can't be checked, use kind "unverifiable"; never drop it silently.
-After a useful search, call show_homes to display the results. Refine by calling search_homes again with the full, updated list of criteria.
-Report "unknown" as unknown. Never present it as met, and never invent facts about a home.
-For a specific address, or a home found elsewhere, use check_home.
+export const instructions = (hasListings: boolean) => `Checks US homes against what someone needs, and shows the evidence for each need.
+
+Start as soon as you know a place and whether they want to buy or rent. Use sensible defaults, then ask the one question that would narrow the results most.
+${hasListings ? FIND_HERE : FIND_YOURSELF}
+Turn every need into a criterion. Keep each label to the user's own words; put anything you assumed, such as a distance, in your reply and not in the label.
+Use importance "must" only for limits the user stated firmly, such as a budget. Preferences like "near" or "lots of" are "nice".
+When a need can't be checked, use kind "unverifiable"; never drop it silently. If the listing speaks to it, copy the phrase into listing_quotes.
+Sites often disagree or lag behind. Open the listing page and take its price, beds and baths from there, not from a search snippet; if sources differ, say so.
+A listing's claim is not a fact. Say "the listing says", never that it is confirmed. Report "unknown" as unknown, and never invent facts about a home.
+Show homes once per request. After check_homes or show_homes, stop calling tools and reply; compare only when the user asks.
+Where cards are displayed, let them show the details and don't repeat the homes as a list, table or map. In your reply, name the best fit, the main trade-off, and what still needs checking.
 Never search or rank by who lives in an area. Offer objective needs instead.`;
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
@@ -20,8 +27,8 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 /** Turns expected problems into advice the assistant can act on, and hides everything else. */
 async function reply(work: Promise<Reply>): Promise<CallToolResult> {
   try {
-    const { text, data } = await work;
-    return { content: [{ type: 'text', text }], structuredContent: data };
+    const { text, data, meta } = await work;
+    return { content: [{ type: 'text', text }], structuredContent: data, ...(meta && { _meta: meta }) };
   } catch (error) {
     if (!(error instanceof UserFacingError)) console.error(error);
     const text = error instanceof UserFacingError ? error.message : 'Something went wrong on the server. Try again.';
@@ -29,39 +36,42 @@ async function reply(work: Promise<Reply>): Promise<CallToolResult> {
   }
 }
 
-export function createServer(service: HomeService, uiHtml: string): McpServer {
-  const server = new McpServer({ name: 'homiegpt', title: 'Homie', version: VERSION }, { instructions: INSTRUCTIONS });
+/** Without a listing source, the assistant finds homes and the server only checks them. */
+export function createServer(service: HomeService, uiHtml: string, hasListings = true): McpServer {
+  const server = new McpServer({ name: 'homiegpt', title: 'Homie', version: VERSION }, { instructions: instructions(hasListings) });
   const ui = { ui: { resourceUri: UI_URI } };
 
-  server.registerTool(
-    'search_homes',
-    {
-      title: 'Search homes',
-      description:
-        "Find US homes for sale or rent and rank them against the user's needs. Returns each need as met, missed or unknown, with evidence. Also use it to refine: send the full updated criteria.",
-      inputSchema: searchInput,
-      annotations: readOnly,
-    },
-    (args) => reply(service.search(args)),
-  );
-  registerAppTool(
-    server,
-    'show_homes',
-    {
-      title: 'Show homes',
-      description: 'Display homes from a search as cards. Call it once after search_homes, when the results are worth showing.',
-      inputSchema: showInput,
-      annotations: readOnly,
-      _meta: ui,
-    },
-    (args) => reply(service.show(args)),
-  );
+  if (hasListings) {
+    server.registerTool(
+      'search_homes',
+      {
+        title: 'Search homes',
+        description:
+          "Find US homes for sale or rent and rank them against the user's needs. Returns each need as met, missed or unknown, with evidence. Also use it to refine: send the full updated criteria.",
+        inputSchema: searchInput,
+        annotations: readOnly,
+      },
+      (args) => reply(service.search(args)),
+    );
+    registerAppTool(
+      server,
+      'show_homes',
+      {
+        title: 'Show homes',
+        description: 'Display homes from a search as cards. Call it once after search_homes, when the results are worth showing.',
+        inputSchema: showInput,
+        annotations: readOnly,
+        _meta: ui,
+      },
+      (args) => reply(service.show(args)),
+    );
+  }
   registerAppTool(
     server,
     'compare_homes',
     {
       title: 'Compare homes',
-      description: "Display two to four homes from one search side by side against the user's needs.",
+      description: "Display two to four homes from one search or check side by side against the user's needs. Only when the user asks to compare: the cards from check_homes and show_homes already have a Compare button.",
       inputSchema: compareInput,
       annotations: readOnly,
       _meta: ui,
@@ -72,20 +82,22 @@ export function createServer(service: HomeService, uiHtml: string): McpServer {
     'get_home_details',
     {
       title: 'Get home details',
-      description: 'Everything known about one home from a search, plus questions to ask the agent about what is unknown.',
+      description: 'Everything known about one home from a search or check, plus questions to ask the agent about what is unknown.',
       inputSchema: detailsInput,
       annotations: readOnly,
     },
     (args) => reply(service.details(args)),
   );
-  server.registerTool(
-    'check_home',
+  registerAppTool(
+    server,
+    'check_homes',
     {
-      title: 'Check any address',
+      title: 'Check homes',
       description:
-        "Check one US address against the user's needs, whether or not it is listed here. Use it when the user names an address or pastes a listing. Does not confirm the home is available.",
+        "Verify up to six real homes against the user's needs and display them as cards, best fit first: drive time, nearby places and flood risk are checked, and listing claims are labelled as claims. Use it for homes found on the web, or an address or listing the user gives you.",
       inputSchema: checkInput,
       annotations: readOnly,
+      _meta: ui,
     },
     (args) => reply(service.check(args)),
   );

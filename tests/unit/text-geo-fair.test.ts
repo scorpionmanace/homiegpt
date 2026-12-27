@@ -44,6 +44,7 @@ describe('text', () => {
     expect(score([])).toBe('No criteria given');
     expect(score([check({ status: 'met' }), check()])).toBe('Meets 1 of 2, 1 unknown');
     expect(score([check({ status: 'met' })])).toBe('Meets 1 of 1');
+    expect(score([check({ status: 'claimed' })])).toBe('Meets 0 of 1, 1 claimed by the listing');
   });
   it('gives the full answer without UI', () => {
     const t = homeText({ home: home(), checks: [check({ status: 'met', importance: 'must' })] }, 1);

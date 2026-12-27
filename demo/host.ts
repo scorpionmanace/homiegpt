@@ -28,17 +28,35 @@ const prompts: Record<string, Record<string, unknown>> = {
   },
 };
 
+/** Homes as an assistant would pass them on after finding them elsewhere. */
+prompts['Check homes I found'] = {
+  homes: [
+    { address: '303 Sample St, San Jose, CA', price: 900_000, bedrooms: 3, listing_type: 'sale', url: 'https://example.com/303', listing_quotes: [{ label: 'Lots of natural light', quote: 'oversized windows in every room' }] },
+    { address: '114 Demo Ct, San Jose, CA', price: 1_700_000, bedrooms: 3, listing_type: 'sale' },
+    { address: '1 Missing Rd, San Jose, CA', price: 800_000, bedrooms: 3 },
+  ],
+  criteria: prompts['Buy in San Jose']!.criteria,
+};
+
+/** An assistant that compares before the user has seen the cards. */
+prompts['Compare at once'] = prompts['Check homes I found']!;
+
 const client = new Client({ name: 'homiegpt-preview', version: '1.0.0' });
 let bridge: AppBridge | null = null;
 
 async function run(name: string) {
   $('status').textContent = 'Searching…';
-  const search = await client.callTool({ name: 'search_homes', arguments: prompts[name]! });
+  const checking = 'homes' in prompts[name]!;
+  const search = await client.callTool({ name: checking ? 'check_homes' : 'search_homes', arguments: prompts[name]! });
   $('text').textContent = search.content.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
   const id = (search.structuredContent as { search_id?: string } | undefined)?.search_id;
   if (!id) return void ($('status').textContent = 'The search failed.');
-  const args = { search_id: id };
-  const result = await client.callTool({ name: 'show_homes', arguments: args });
+  const args: Record<string, unknown> = { search_id: id };
+  const comparing = name === 'Compare at once';
+  if (comparing) args.home_ids = (search.structuredContent as { homes: { home: { id: string } }[] }).homes.map((e) => e.home.id);
+  const result = comparing
+    ? await client.callTool({ name: 'compare_homes', arguments: args })
+    : checking ? search : await client.callTool({ name: 'show_homes', arguments: args });
 
   const { contents } = await client.readResource({ uri: 'ui://homiegpt/homes.html' });
   const html = (contents[0] as { text: string }).text;

@@ -36,7 +36,8 @@ In ChatGPT on the web: Plugins → Add → Add custom MCP server. Use the printe
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `RENTCAST_API_KEY` | none | Turns on live data. Without it, the server uses sample data |
+| `RENTCAST_API_KEY` | none | Adds our own listing search. Without it, the assistant finds homes and the server checks them |
+| `HOMIEGPT_SAMPLE` | off | `1` uses invented homes and maps, offline |
 | `RENTCAST_MONTHLY_LIMIT` | `45` | Hard stop for listing requests |
 | `HOMIEGPT_DATA_DIR` | `~/.homiegpt` | Cache location. Mount a disk here |
 | `PORT` | `8787` | HTTP port |

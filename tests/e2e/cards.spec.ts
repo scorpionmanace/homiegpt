@@ -42,7 +42,7 @@ test('compares picked homes and goes back with the picks kept', async ({ page })
   const table = app.getByRole('table');
   await expect(table.getByRole('columnheader')).toHaveCount(3);
   await expect(table.getByRole('rowheader')).toHaveCount(6);
-  await app.getByRole('button', { name: 'Back to homes' }).click();
+  await app.getByRole('button', { name: 'See all homes' }).click();
   await expect(app.getByRole('checkbox', { name: 'Compare', checked: true })).toHaveCount(2);
 });
 
@@ -73,4 +73,43 @@ test('fits the screen without sideways page scroll', async ({ page }) => {
   await expect(app.locator('.card')).toHaveCount(5);
   const overflow = await app.locator('html').evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('checks homes found elsewhere, and keeps claims apart from facts', async ({ page }) => {
+  const app = await open(page, 'Check homes I found');
+  const cards = app.locator('.card');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText('303 Sample St');
+  await expect(cards.first().getByRole('img', { name: 'Listing says' })).toBeAttached();
+  await expect(cards.first()).toContainText('The listing says: “oversized windows in every room”');
+  await expect(cards.first()).toContainText('1 claimed by the listing');
+  await expect(cards.last().getByRole('img', { name: 'Missed' }).first()).toBeAttached();
+  await expect(app.getByText('Couldn\'t find "1 Missing Rd')).toBeVisible();
+  await expect(app.getByText('Availability is not confirmed')).toBeVisible();
+});
+
+test('a comparison shown first still leads to the cards', async ({ page }) => {
+  const app = await open(page, 'Compare at once');
+  await expect(app.getByRole('table')).toBeVisible();
+  await expect(app.locator('.cards')).toBeHidden();
+  await app.getByRole('button', { name: 'See all homes' }).click();
+  await expect(app.getByRole('table')).toBeHidden();
+  await expect(app.locator('.card')).toHaveCount(2);
+  await expect(app.getByRole('checkbox', { name: 'Compare' }).first()).toBeEnabled();
+});
+
+test('comparison and cards link to the real listing', async ({ page }) => {
+  // The demo's homes are invented and have no links, so present them as real ones here.
+  await page.route('**/mcp', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replaceAll('"sample":true', '"sample":false');
+    await route.fulfill({ response, body });
+  });
+  await page.context().route('https://example.com/**', (route) => route.fulfill({ body: 'listing' }));
+  const app = await open(page, 'Compare at once');
+  const popup = page.waitForEvent('popup');
+  await app.getByRole('table').getByRole('button', { name: 'Listing: 303 Sample St' }).click();
+  expect((await popup).url()).toBe('https://example.com/303');
+  await app.getByRole('button', { name: 'See all homes' }).click();
+  await expect(app.locator('.card').first().getByRole('button', { name: /^Listing/ })).toBeVisible();
 });

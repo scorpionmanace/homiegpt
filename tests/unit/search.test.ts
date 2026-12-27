@@ -42,7 +42,7 @@ describe('rankHomes', () => {
     expect(r.ranked).toHaveLength(100);
   });
   it('limits flood lookups, but keeps the other homes and says they were not checked', async () => {
-    const zone = vi.fn(async () => ({ zone: 'X', high_risk: false }));
+    const zone = vi.fn(async () => ({ zone: 'X', risk: 'not_high' as const }));
     const homes = Array.from({ length: FLOOD_CHECK_LIMIT + 5 }, (_, i) => home({ id: `h${i}`, price: 100 - i }));
     const flood: Criterion = { label: 'Dry', kind: 'flood_zone', importance: 'must' };
     const r = await rankHomes(homes, [flood], services({ flood: { source: 'f', zone } }));

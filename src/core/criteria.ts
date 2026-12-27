@@ -1,5 +1,5 @@
 import { boxAround, nearest } from './geo.js';
-import type { Check, Criterion, EvaluatedHome, Home, ListingField, NumericField, Services } from './types.js';
+import type { Check, Criterion, EvaluatedHome, FloodZone, Home, ListingField, NumericField, Services } from './types.js';
 
 type Verdict = Pick<Check, 'status' | 'evidence' | 'source' | 'question'>;
 
@@ -80,7 +80,7 @@ async function checkNearPlace(homes: Home[], c: Criterion, services: Services): 
     if (!hit) return { status: 'missed', evidence: `No ${name} mapped within ${c.max_miles} miles`, source };
     return {
       status: hit.miles <= c.max_miles! ? 'met' : 'missed',
-      evidence: `${hit.miles.toFixed(1)} miles to ${hit.place.name}, in a straight line`,
+      evidence: `${hit.miles.toFixed(1)} miles to ${hit.place.name}, in a straight line (limit: ${c.max_miles})`,
       source,
     };
   });
@@ -102,6 +102,12 @@ async function checkCommute(homes: Home[], c: Criterion, services: Services): Pr
   );
 }
 
+const FLOOD_VERDICTS: Record<FloodZone['risk'], (zone: string) => Omit<Verdict, 'source'>> = {
+  high: (zone) => ({ status: 'missed', evidence: `Flood zone ${zone}: high risk` }),
+  not_high: (zone) => ({ status: 'met', evidence: `Flood zone ${zone}: not high risk` }),
+  undetermined: (zone) => ({ status: 'unknown', evidence: `Flood zone ${zone}: FEMA hasn't determined the risk` }),
+};
+
 async function checkFlood(homes: Home[], services: Services): Promise<Verdict[]> {
   const { source } = services.flood;
   const verdicts: Verdict[] = [];
@@ -113,12 +119,7 @@ async function checkFlood(homes: Home[], services: Services): Promise<Verdict[]>
     for (const z of zones) {
       if (z === 'failed') verdicts.push({ status: 'unknown', evidence: UNAVAILABLE, source });
       else if (z === null) verdicts.push({ status: 'unknown', evidence: 'Not covered by a flood map', source });
-      else
-        verdicts.push({
-          status: z.high_risk ? 'missed' : 'met',
-          evidence: `Flood zone ${z.zone}: ${z.high_risk ? 'high risk' : 'not high risk'}`,
-          source,
-        });
+      else verdicts.push({ ...FLOOD_VERDICTS[z.risk](z.zone), source });
     }
   }
   return verdicts;

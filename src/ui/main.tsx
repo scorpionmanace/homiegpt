@@ -4,15 +4,16 @@ import { createRoot } from 'react-dom/client';
 import { homeFacts } from '../core/text.js';
 import type { Check, CheckStatus, EvaluatedHome, Home } from '../core/types.js';
 import './styles.css';
-import { readView, type ViewData } from './types.js';
+import { allHomes, readView, type ViewData } from './types.js';
 
 const MAX_COMPARE = 4;
-const STATUS_WORDS: Record<CheckStatus, string> = { met: 'Met', missed: 'Missed', unknown: 'Unknown' };
+const STATUS_WORDS: Record<CheckStatus, string> = { met: 'Met', missed: 'Missed', claimed: 'Listing says', unknown: 'Unknown' };
 
 function StatusIcon({ status }: { status: CheckStatus }) {
   const paths: Record<CheckStatus, string> = {
     met: 'M4.5 8.3l2.4 2.4 4.6-5',
     missed: 'M5.3 5.3l5.4 5.4M10.7 5.3l-5.4 5.4',
+    claimed: 'M5 9.8h1.6V7.4H5zM5 7.4c0-1 .5-1.6 1.4-1.8M9.2 9.8h1.6V7.4H9.2zM9.2 7.4c0-1 .5-1.6 1.4-1.8',
     unknown: 'M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.6.3-.8.6-.8 1.2M8 11.4v.1',
   };
   return (
@@ -26,6 +27,7 @@ function StatusIcon({ status }: { status: CheckStatus }) {
 function Fit({ checks }: { checks: Check[] }) {
   if (checks.length === 0) return null;
   const met = checks.filter((c) => c.status === 'met').length;
+  const claimed = checks.filter((c) => c.status === 'claimed').length;
   return (
     <div className="fit">
       <div className="fit-bar" aria-hidden="true">
@@ -35,6 +37,7 @@ function Fit({ checks }: { checks: Check[] }) {
       </div>
       <span>
         Meets {met} of {checks.length}
+        {claimed > 0 && <span className="quiet"> · {claimed} claimed by the listing</span>}
       </span>
     </div>
   );
@@ -46,6 +49,23 @@ const mapLink = (h: Home) => `https://www.google.com/maps/search/?api=1&query=${
 
 const priceOf = (h: Home) => homeFacts(h).split(' · ')[0]!;
 const factsOf = (h: Home) => homeFacts(h).split(' · ').slice(1).join(' · ');
+
+function Links({ home, sample, app }: { home: Home; sample: boolean; app: App }) {
+  // Sample homes don't exist, so there is nothing to link to.
+  if (sample || !app.getHostCapabilities()?.openLinks) return null;
+  const link = (text: string, url: string) => (
+    <button className="link" aria-label={`${text}: ${street(home)}`} onClick={() => void app.openLink({ url })}>
+      {text}
+    </button>
+  );
+  return (
+    <span className="links">
+      {home.url && link('Listing', home.url)}
+      {link('Street View', streetView(home))}
+      {link('Map', mapLink(home))}
+    </span>
+  );
+}
 
 function Card({ entry, sample, picked, canPick, onPick, app }: { entry: EvaluatedHome; sample: boolean; picked: boolean; canPick: boolean; onPick: () => void; app: App }) {
   const { home, checks } = entry;
@@ -75,16 +95,7 @@ function Card({ entry, sample, picked, canPick, onPick, app }: { entry: Evaluate
           <input type="checkbox" checked={picked} disabled={!canPick} onChange={onPick} />
           Compare
         </label>
-        {!sample && app.getHostCapabilities()?.openLinks && (
-          <span className="links">
-            <button className="link" onClick={() => void app.openLink({ url: streetView(home) })}>
-              Street View
-            </button>
-            <button className="link" onClick={() => void app.openLink({ url: mapLink(home) })}>
-              Map
-            </button>
-          </span>
-        )}
+        <Links home={home} sample={sample} app={app} />
       </footer>
     </li>
   );
@@ -135,13 +146,13 @@ function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare
   );
 }
 
-function Comparison({ data, onBack }: { data: ViewData; onBack: (() => void) | null }) {
+function Comparison({ data, app, onBack }: { data: ViewData; app: App; onBack: (() => void) | null }) {
   const rows = data.homes[0]?.checks ?? [];
   return (
     <>
       {onBack && (
         <button className="link back" onClick={onBack}>
-          Back to homes
+          See all homes
         </button>
       )}
       <div className="table" tabIndex={0} role="region" aria-label="Comparison">
@@ -157,6 +168,7 @@ function Comparison({ data, onBack }: { data: ViewData; onBack: (() => void) | n
                   <span className="street">{street(home)}</span>
                   <span className="quiet">{factsOf(home)}</span>
                   <Fit checks={checks} />
+                  <Links home={home} sample={data.sample} app={app} />
                 </th>
               ))}
             </tr>
@@ -195,8 +207,9 @@ function Root() {
     onAppCreated: (created) => {
       created.ontoolresult = (result) => {
         const view = result.isError ? null : readView(result.structuredContent);
-        setComparison(null);
-        setData(view);
+        const all = view?.view === 'comparison' ? allHomes(result._meta) : null;
+        setComparison(view && all ? view : null);
+        setData(view && all ? { ...view, view: 'results', homes: all } : view);
         setProblem(view ? null : "These homes couldn't be shown. The answer is in the chat.");
       };
     },
@@ -223,7 +236,7 @@ function Root() {
       <div className="top">
         <h1>{shown.title}</h1>
         <p className="quiet">
-          {shown.view === 'comparison' ? `Comparing ${shown.homes.length} homes` : `${shown.homes.length} of ${shown.total_matches} matches`}
+          {shown.view === 'comparison' ? `Comparing ${shown.homes.length} homes` : shown.homes.length === shown.total_matches ? `${shown.homes.length} home${shown.homes.length === 1 ? '' : 's'}` : `${shown.homes.length} of ${shown.total_matches} matches`}
         </p>
       </div>
       {shown.sample && <p className="sample">Sample data. These homes are invented and not for sale.</p>}
@@ -233,7 +246,7 @@ function Root() {
         </p>
       ))}
       <div hidden={shown.view === 'comparison'}>{data.view === 'results' && <Results key={data.search_id} data={data} app={app} onCompare={compare} />}</div>
-      {shown.view === 'comparison' && <Comparison data={shown} onBack={comparison ? () => setComparison(null) : null} />}
+      {shown.view === 'comparison' && <Comparison data={shown} app={app} onBack={comparison ? () => setComparison(null) : null} />}
     </main>
   );
 }

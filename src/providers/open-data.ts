@@ -1,4 +1,4 @@
-import type { BoundingBox, FloodService, Geocoder, Located, Place, PlaceCategory, PlacesService, Point, RoutingService } from '../core/types.js';
+import type { BoundingBox, FloodService, FloodZone, Geocoder, Located, Place, PlaceCategory, PlacesService, Point, RoutingService } from '../core/types.js';
 import { HOUR, type FileStore } from './store.js';
 
 type Fetch = typeof fetch;
@@ -165,6 +165,12 @@ export class OsrmRouting implements RoutingService {
   }
 }
 
+/** Only X, B and C are studied and outside the high-risk area. D and anything unfamiliar is undetermined. */
+export function floodRisk(zone: string, highRiskArea: string): FloodZone['risk'] {
+  if (highRiskArea === 'T') return 'high';
+  return ['X', 'B', 'C'].includes(zone) ? 'not_high' : 'undetermined';
+}
+
 /** FEMA's National Flood Hazard Layer. Layer 28 holds the flood hazard zones. */
 export class FemaFlood implements FloodService {
   readonly source = 'FEMA National Flood Hazard Layer';
@@ -175,7 +181,7 @@ export class FemaFlood implements FloodService {
 
   async zone(point: Point): ReturnType<FloodService['zone']> {
     const at = `${point.lng.toFixed(5)},${point.lat.toFixed(5)}`;
-    const key = `flood:${at}`;
+    const key = `flood:v2:${at}`;
     type Zone = Awaited<ReturnType<FloodService['zone']>>;
     const cached = await this.store.get<{ zone: Zone }>(key, 90 * 24 * HOUR);
     if (cached) return cached.zone;
@@ -195,7 +201,7 @@ export class FemaFlood implements FloodService {
     // ArcGIS reports failures with status 200, so a missing list is an error, not "unmapped".
     if (!data.features) throw new Error('FEMA returned an error');
     const hit = data.features[0]?.attributes;
-    const zone = hit ? { zone: hit.FLD_ZONE, high_risk: hit.SFHA_TF === 'T' } : null;
+    const zone = hit ? { zone: hit.FLD_ZONE, risk: floodRisk(hit.FLD_ZONE, hit.SFHA_TF) } : null;
     await this.store.set(key, { zone });
     return zone;
   }

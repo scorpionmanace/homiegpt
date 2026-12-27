@@ -24,12 +24,15 @@ const count = (checks: Check[], importance: Check['importance'], status: Check['
 
 const missesAMust = (e: EvaluatedHome) => count(e.checks, 'must', 'missed') > 0;
 
-/** Confirmed must-haves first, then nice-to-haves met, then fewest misses, then price. */
+/** Fewest must-haves missed, then most confirmed, then nice-to-haves, then price. Claims only break ties. */
 export function compareHomes(a: EvaluatedHome, b: EvaluatedHome): number {
   return (
+    count(a.checks, 'must', 'missed') - count(b.checks, 'must', 'missed') ||
     count(b.checks, 'must', 'met') - count(a.checks, 'must', 'met') ||
     count(b.checks, 'nice', 'met') - count(a.checks, 'nice', 'met') ||
     count(a.checks, 'nice', 'missed') - count(b.checks, 'nice', 'missed') ||
+    count(b.checks, 'must', 'claimed') - count(a.checks, 'must', 'claimed') ||
+    count(b.checks, 'nice', 'claimed') - count(a.checks, 'nice', 'claimed') ||
     (a.home.price ?? Infinity) - (b.home.price ?? Infinity) ||
     a.home.id.localeCompare(b.home.id)
   );
