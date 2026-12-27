@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { evaluate } from '../core/criteria.js';
+import { evaluate, unavailable } from '../core/criteria.js';
 import { asksAboutResidents, FAIR_HOUSING_MESSAGE } from '../core/fair-housing.js';
 import { rank } from '../core/rank.js';
 import { rankHomes, type RankedResult } from '../core/search.js';
@@ -239,7 +239,8 @@ export class HomeService {
     let spot;
     try {
       spot = await this.services.geocoder.locate(found.address);
-    } catch {
+    } catch (error) {
+      unavailable('address lookup', error);
       return { problem: `Couldn't look up "${found.address}": the address service didn't respond. Try again in a minute.` };
     }
     // A city or street is not a home, so judging its centre would be made-up evidence.

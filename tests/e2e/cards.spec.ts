@@ -180,3 +180,12 @@ test("doesn't oversell homes when nothing could be checked", async ({ page }) =>
   // Only real buttons may read like actions.
   await expect(app.getByText('Ask agent')).toHaveCount(0);
 });
+
+test('compares even when the server has lost the search', async ({ page }) => {
+  const app = await open(page, 'Buy in San Jose');
+  await expect(app.locator('.card')).toHaveCount(5);
+  await page.route('**/mcp', (route) => route.abort());
+  for (const i of [0, 1]) await app.getByRole('checkbox', { name: 'Compare' }).nth(i).check();
+  await app.getByRole('button', { name: 'Compare', exact: true }).click();
+  await expect(app.getByRole('table').locator('.rank b')).toHaveText(['#1', '#2']);
+});

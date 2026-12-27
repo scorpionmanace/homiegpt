@@ -153,14 +153,20 @@ async function checkZones<T>(homes: Home[], service: { source: string; zone: (ho
   const batch = 5;
   for (let i = 0; i < homes.length; i += batch) {
     const checks = homes.slice(i, i + batch).map((h) =>
-      service.zone(h).then(judge, (): Unsourced => ({ status: 'unknown', evidence: UNAVAILABLE })),
+      service.zone(h).then(judge, (error: unknown) => unavailable(service.source, error)),
     );
     verdicts.push(...(await Promise.all(checks)).map((v) => ({ ...v, source: service.source })));
   }
   return verdicts;
 }
 
-const UNAVAILABLE = "Couldn't be checked just now";
+/** The user sees "couldn't be checked"; the log says which service failed and why. It never includes an address. */
+export function unavailable(source: string, error: unknown): Unsourced {
+  const { message, cause } = error instanceof Error ? error : { message: String(error), cause: undefined };
+  const code = (cause as { code?: string } | undefined)?.code;
+  console.error(`Data source failed: ${source}: ${message}${code ? ` (${code})` : ''}`);
+  return { status: 'unknown', evidence: "Couldn't be checked just now" };
+}
 
 async function verdictsFor(homes: Home[], c: Criterion, services: Services): Promise<Verdict[]> {
   switch (c.kind) {
@@ -173,12 +179,12 @@ async function verdictsFor(homes: Home[], c: Criterion, services: Services): Pro
       return all(homes, { status: 'unknown', evidence: `Not in the data. Ask: ${question}`, short: "Can't check", source: 'none', question });
     }
     case 'near_place':
-      return checkNearPlace(homes, c, services).catch(() =>
-        all(homes, { status: 'unknown', evidence: UNAVAILABLE, source: services.places.source }),
+      return checkNearPlace(homes, c, services).catch((error: unknown) =>
+        all(homes, { ...unavailable(services.places.source, error), source: services.places.source }),
       );
     case 'commute':
-      return checkCommute(homes, c, services).catch(() =>
-        all(homes, { status: 'unknown', evidence: UNAVAILABLE, source: services.routing.source }),
+      return checkCommute(homes, c, services).catch((error: unknown) =>
+        all(homes, { ...unavailable(services.routing.source, error), source: services.routing.source }),
       );
     case 'flood_zone':
       return checkZones(homes, services.flood, floodVerdict);
