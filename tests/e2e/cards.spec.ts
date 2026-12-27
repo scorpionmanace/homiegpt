@@ -41,7 +41,7 @@ test('compares picked homes and goes back with the picks kept', async ({ page })
   await compare.click();
   const table = app.getByRole('table');
   await expect(table.getByRole('columnheader')).toHaveCount(3);
-  await expect(table.getByRole('rowheader')).toHaveCount(6);
+  await expect(table.getByRole('rowheader')).toHaveCount(7);
   await app.getByRole('button', { name: 'See all homes' }).click();
   await expect(app.getByRole('checkbox', { name: 'Compare', checked: true })).toHaveCount(2);
 });

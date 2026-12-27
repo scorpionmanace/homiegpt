@@ -1,4 +1,4 @@
-import type { BoundingBox, FloodService, FloodZone, Geocoder, Located, Place, PlaceCategory, PlacesService, Point, RoutingService } from '../core/types.js';
+import type { BoundingBox, FireService, FloodService, FloodZone, Geocoder, Located, Place, PlaceCategory, PlacesService, Point, RoutingService } from '../core/types.js';
 import { HOUR, type FileStore } from './store.js';
 
 type Fetch = typeof fetch;
@@ -171,6 +171,23 @@ export function floodRisk(zone: string, highRiskArea: string): FloodZone['risk']
   return ['X', 'B', 'C'].includes(zone) ? 'not_high' : 'undetermined';
 }
 
+/** The map zones that contain a point, from an ArcGIS layer. */
+async function zonesAt<T>(doFetch: Fetch, layer: string, lngLat: string, fields: string): Promise<T[]> {
+  const query = new URLSearchParams({
+    geometry: lngLat,
+    geometryType: 'esriGeometryPoint',
+    inSR: '4326',
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: fields,
+    returnGeometry: 'false',
+    f: 'json',
+  });
+  const data = await getJson<{ features?: { attributes: T }[] }>(doFetch, `${layer}/query?${query}`);
+  // ArcGIS reports failures with status 200, so a missing list is an error, not "unmapped".
+  if (!data.features) throw new Error(`${new URL(layer).host} returned an error`);
+  return data.features.map((f) => f.attributes);
+}
+
 /** FEMA's National Flood Hazard Layer. Layer 28 holds the flood hazard zones. */
 export class FemaFlood implements FloodService {
   readonly source = 'FEMA National Flood Hazard Layer';
@@ -185,23 +202,45 @@ export class FemaFlood implements FloodService {
     type Zone = Awaited<ReturnType<FloodService['zone']>>;
     const cached = await this.store.get<{ zone: Zone }>(key, 90 * 24 * HOUR);
     if (cached) return cached.zone;
-    const query = new URLSearchParams({
-      geometry: at,
-      geometryType: 'esriGeometryPoint',
-      inSR: '4326',
-      spatialRel: 'esriSpatialRelIntersects',
-      outFields: 'FLD_ZONE,SFHA_TF',
-      returnGeometry: 'false',
-      f: 'json',
-    });
-    const data = await getJson<{ features?: { attributes: { FLD_ZONE: string; SFHA_TF: string } }[]; error?: unknown }>(
-      this.doFetch,
-      `https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28/query?${query}`,
+    const [hit] = await zonesAt<{ FLD_ZONE: string; SFHA_TF: string }>(
+      this.doFetch, 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28', at, 'FLD_ZONE,SFHA_TF',
     );
-    // ArcGIS reports failures with status 200, so a missing list is an error, not "unmapped".
-    if (!data.features) throw new Error('FEMA returned an error');
-    const hit = data.features[0]?.attributes;
     const zone = hit ? { zone: hit.FLD_ZONE, risk: floodRisk(hit.FLD_ZONE, hit.SFHA_TF) } : null;
+    await this.store.set(key, { zone });
+    return zone;
+  }
+}
+
+const FIRE_LAYERS = 'https://services1.arcgis.com/jUJYIo9tSA7EHvfZ/arcgis/rest/services';
+const FIRE_CLASSES = ['Very High', 'High', 'Moderate'] as const;
+
+/**
+ * CAL FIRE's Fire Hazard Severity Zones. Cities and state land are separate maps, and a home is on one of them:
+ * local areas as recommended in 2025, and state areas in force since April 2024.
+ */
+export class CalFireZones implements FireService {
+  readonly source = 'CAL FIRE Fire Hazard Severity Zones (state 2024, local 2025)';
+  constructor(
+    private readonly store: FileStore,
+    private readonly doFetch: Fetch = fetch,
+  ) {}
+
+  async zone(home: Point & { state: string }): ReturnType<FireService['zone']> {
+    if (home.state !== 'CA') return null;
+    const at = `${home.lng.toFixed(5)},${home.lat.toFixed(5)}`;
+    const key = `fire:v1:${at}`;
+    type Zone = Awaited<ReturnType<FireService['zone']>>;
+    const cached = await this.store.get<{ zone: Zone }>(key, 90 * 24 * HOUR);
+    if (cached) return cached.zone;
+    // Both must answer: a missing map must never read as "outside every zone".
+    const maps = await Promise.all(
+      ['FHSALRA25_v1_All', 'FHSZSRA_23_3'].map((map) =>
+        zonesAt<{ FHSZ_Description: string }>(this.doFetch, `${FIRE_LAYERS}/${map}/FeatureServer/0`, at, 'FHSZ_Description'),
+      ),
+    );
+    const found = maps.flat().map((z) => z.FHSZ_Description);
+    const zone = FIRE_CLASSES.find((c) => found.includes(c)) ?? (found.length === 0 ? 'none' : null);
+    if (zone === null) throw new Error(`Unfamiliar fire zone: ${found.join(', ')}`);
     await this.store.set(key, { zone });
     return zone;
   }

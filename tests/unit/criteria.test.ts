@@ -133,3 +133,13 @@ describe('failing services', () => {
     expect(await evaluate([], [maxPrice(1)], services())).toEqual([]);
   });
 });
+
+describe('fire zone', () => {
+  const c: Criterion = { label: 'Low fire risk', kind: 'fire_zone', importance: 'nice' };
+  it.each([['Very High', 'missed'], ['High', 'missed'], ['Moderate', 'met'], ['none', 'met'], [null, 'unknown']] as const)('%s is %s', async (zone, status) =>
+    expect((await only({}, c, services({ fire: { source: 'f', zone: async () => zone } }))).status).toBe(status));
+  it('is unknown when the map is down', async () => {
+    const fire = { source: 'f', zone: async () => { throw new Error('down'); } };
+    expect(await only({}, c, services({ fire }))).toMatchObject({ status: 'unknown', source: 'f', evidence: expect.stringContaining("Couldn't") });
+  });
+});

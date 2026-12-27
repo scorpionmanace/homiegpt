@@ -42,6 +42,7 @@ export function services(overrides: Partial<Services> = {}): Services {
     places: { source: 'Test map', find: async () => [] },
     routing: { source: 'Test routes', driveMinutes: async (o) => o.map(() => 20) },
     flood: { source: 'Test flood', zone: async () => ({ zone: 'X', risk: 'not_high' }) },
+    fire: { source: 'Test fire', zone: async () => 'none' },
     ...overrides,
   };
 }

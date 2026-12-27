@@ -15,6 +15,7 @@ flowchart TB
   core --> places[(Places: OpenStreetMap)]
   core --> routing[(Commute: OSRM)]
   core --> flood[(Flood zones: FEMA)]
+  core --> fire[(Fire zones: CAL FIRE)]
 ```
 
 ## 1. Requirements
@@ -29,7 +30,7 @@ See [requirements.md](requirements.md).
 | Listings per request | Up to 500 | RentCast listings endpoint |
 | Cost of a new area | 1 request per listing type, then cached for 24 hours | One request per city and type |
 | Commute requests per search | 6 at most | Up to 500 homes, 90 per request |
-| Flood lookups per search | 50 at most | One request per home; the rest are marked not checked |
+| Flood and fire lookups per search | 50 at most | One request per home; the rest are marked not checked |
 | Cache size | About 1 MB per area | 500 homes at 2 KB (assumed) |
 
 ## 3. Core entities
@@ -68,7 +69,7 @@ See [requirements.md](requirements.md).
 
 **Search and display are separate tools.** The assistant can search, refine and reason without redrawing cards, then show the result once.
 
-**Checks run cheapest first.** Listing facts, then places, then commute, then flood zones. A home that misses a must-have drops out before the next stage costs anything.
+**Checks run cheapest first.** Listing facts, then places, then commute, then flood and fire zones. A home that misses a must-have drops out before the next stage costs anything.
 
 **Files, not a database.** Areas and searches are cached as JSON files. That suits a single instance and a local install. Move to Postgres when there is more than one instance.
 

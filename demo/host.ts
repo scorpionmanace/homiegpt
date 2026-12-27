@@ -6,6 +6,7 @@ const $ = (id: string) => document.getElementById(id)!;
 const common = [
   { label: 'Near groceries', kind: 'near_place', category: 'supermarket', max_miles: 0.8, importance: 'nice' },
   { label: 'No flood risk', kind: 'flood_zone', importance: 'nice' },
+  { label: 'Low fire hazard', kind: 'fire_zone', importance: 'nice' },
   { label: 'Lots of natural light', kind: 'unverifiable', importance: 'nice', question: 'Which way do the main rooms face?' },
 ];
 const prompts: Record<string, Record<string, unknown>> = {

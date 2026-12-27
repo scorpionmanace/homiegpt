@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FLOOD_CHECK_LIMIT, rankHomes } from '../../src/core/search.js';
+import { ZONE_CHECK_LIMIT, rankHomes } from '../../src/core/search.js';
 import type { Criterion } from '../../src/core/types.js';
 import { home, maxPrice, services } from '../helpers.js';
 
@@ -43,14 +43,16 @@ describe('rankHomes', () => {
   });
   it('limits flood lookups, but keeps the other homes and says they were not checked', async () => {
     const zone = vi.fn(async () => ({ zone: 'X', risk: 'not_high' as const }));
-    const homes = Array.from({ length: FLOOD_CHECK_LIMIT + 5 }, (_, i) => home({ id: `h${i}`, price: 100 - i }));
+    const homes = Array.from({ length: ZONE_CHECK_LIMIT + 5 }, (_, i) => home({ id: `h${i}`, price: 100 - i }));
     const flood: Criterion = { label: 'Dry', kind: 'flood_zone', importance: 'must' };
-    const r = await rankHomes(homes, [flood], services({ flood: { source: 'f', zone } }));
-    expect(zone).toHaveBeenCalledTimes(FLOOD_CHECK_LIMIT);
+    const fire: Criterion = { label: 'Fire', kind: 'fire_zone', importance: 'nice' };
+    const r = await rankHomes(homes, [flood, fire], services({ flood: { source: 'f', zone } }));
+    expect(zone).toHaveBeenCalledTimes(ZONE_CHECK_LIMIT);
     expect(r.ranked).toHaveLength(homes.length);
     expect(r.ranked[0]!.home.price).toBe(100 - (homes.length - 1));
     expect(r.ranked.at(-1)!.checks[0]).toMatchObject({ status: 'unknown', evidence: expect.stringContaining('Not checked') });
-    expect(r.notes[0]).toContain(`best ${FLOOD_CHECK_LIMIT} of ${homes.length}`);
+    expect(r.ranked.at(-1)!.checks[1]).toMatchObject({ status: 'unknown', source: 'Test fire' });
+    expect(r.notes[0]).toContain(`best ${ZONE_CHECK_LIMIT} of ${homes.length}`);
   });
   it('counts two needs with the same label separately, and keeps the order given', async () => {
     const r = await rankHomes([home({ price: 9, bedrooms: 4 })], [{ ...work, label: 'x' }, { ...maxPrice(5), label: 'x' }], services());

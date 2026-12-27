@@ -138,5 +138,12 @@ export function sampleServices(): Services {
         return high ? { zone: 'AE', risk: 'high' } : { zone: 'X', risk: 'not_high' };
       },
     },
+    fire: {
+      source: SOURCE,
+      zone: async ({ lat, lng, state }) => {
+        if (state !== 'CA') return null;
+        return Math.abs(Math.round(lat * 1e4) - Math.round(lng * 1e4)) % 7 === 0 ? 'High' : 'none';
+      },
+    },
   };
 }

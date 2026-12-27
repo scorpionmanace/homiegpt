@@ -49,9 +49,9 @@ export const criterionSchema = z
   .object({
     label: z.string().min(1).max(120).describe("The need in the user's own words, for example 'Walk to groceries'"),
     kind: z
-      .enum(['listing_field', 'feature', 'near_place', 'commute', 'flood_zone', 'unverifiable'])
+      .enum(['listing_field', 'feature', 'near_place', 'commute', 'flood_zone', 'fire_zone', 'unverifiable'])
       .describe(
-        "How to check it. Use 'unverifiable' for anything the other kinds can't check, such as natural light or noise. Never drop a need.",
+        "How to check it. fire_zone covers California only. Use 'unverifiable' for anything the other kinds can't check, such as natural light or noise. Never drop a need.",
       ),
     importance: z.enum(['must', 'nice']).describe("'must' only for a firm limit the user stated, such as a budget or number of bedrooms. 'nice' for softer words: near, close to, lots of, ideally"),
     field: z.enum(LISTING_FIELDS).optional().describe('For listing_field'),
@@ -169,11 +169,18 @@ export interface FloodService {
   zone(point: Point): Promise<FloodZone | null>;
 }
 
+export interface FireService {
+  readonly source: string;
+  /** 'none' is outside every mapped zone. null where the maps don't reach, which is anywhere outside California. */
+  zone(home: Point & { state: string }): Promise<'Very High' | 'High' | 'Moderate' | 'none' | null>;
+}
+
 export interface Services {
   geocoder: Geocoder;
   places: PlacesService;
   routing: RoutingService;
   flood: FloodService;
+  fire: FireService;
 }
 
 export interface EvaluatedHome {

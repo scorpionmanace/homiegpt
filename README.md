@@ -6,7 +6,7 @@ Find US homes by any criteria from ChatGPT, Claude or Gemini. Every match comes 
 
 The assistant finds homes. homiegpt tells you which ones really fit. It checks each need you mention against each home and shows the result: **met**, **missed**, **claimed by the listing** or **unknown**, and how it knows. What it can't check, it says so and gives you a question for the agent.
 
-Commute times, nearby places and flood zones come from live public sources. No API key is needed.
+Commute times, nearby places, flood zones and California fire zones come from live public sources. No API key is needed.
 
 ## Run it
 
@@ -47,6 +47,7 @@ Set `RENTCAST_API_KEY` (see `.env.example`) to let homiegpt search listings itse
 | Shops, parks, schools, transit | © OpenStreetMap contributors, through Overpass |
 | Drive times | OSRM |
 | Flood zones | FEMA National Flood Hazard Layer |
+| Fire hazard zones (California) | CAL FIRE Fire Hazard Severity Zones |
 | Addresses | US Census Bureau, OpenStreetMap Nominatim |
 
 ## Tests
@@ -66,6 +67,8 @@ npx playwright install chromium && npm run test:e2e
 - No photos on the cards. RentCast has none, and listing sites' photos aren't ours to reuse.
 - Homes found by the assistant vary from one search to the next, and may no longer be available.
 - Commute times ignore traffic. Distances to places are in a straight line.
+- Fire zones cover California only. They rate the area, not one home or its insurance, and a city may have adopted a stricter map.
+- No school ratings. Distance to a school works; the 1–10 scores on listing sites are licensed data.
 - One server instance at a time: the cache is on disk.
 
 MIT licensed.

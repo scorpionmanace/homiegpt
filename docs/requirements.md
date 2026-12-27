@@ -24,6 +24,7 @@ Someone looking for a home should be able to say what they need in their own wor
 | Near a place | Half a mile from a supermarket | OpenStreetMap |
 | Commute | 25 minutes' drive to an address | OSRM routing |
 | Flood risk | Outside a high-risk flood zone | FEMA flood maps |
+| Fire hazard | Outside High and Very High zones, California only | CAL FIRE maps |
 | Anything else | Natural light, quiet street | The listing's own words, labelled as a claim. Otherwise unknown, with a question for the agent |
 
 A claim never counts as met, and never overrides something we checked. An unknown never removes a home. Only a confirmed miss on a must-have does.

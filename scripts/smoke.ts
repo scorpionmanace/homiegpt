@@ -6,7 +6,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { boxAround } from '../src/core/geo.js';
-import { FemaFlood, OpenGeocoder, OsrmRouting, OverpassPlaces } from '../src/providers/open-data.js';
+import { CalFireZones, FemaFlood, OpenGeocoder, OsrmRouting, OverpassPlaces } from '../src/providers/open-data.js';
 import { RentCastProvider } from '../src/providers/rentcast.js';
 import { FileStore } from '../src/providers/store.js';
 
@@ -18,6 +18,13 @@ const steps: [string, () => Promise<unknown>][] = [
   ['Places', async () => (await new OverpassPlaces(store).find('supermarket', boxAround([sanJose], 1))).slice(0, 3)],
   ['Commute minutes', () => new OsrmRouting(store).driveMinutes([sanJose], { lat: 37.4443, lng: -122.1598 })],
   ['Flood zone', () => new FemaFlood(store).zone(sanJose)],
+  // One of each, so an empty answer from a broken map can't pass for "no hazard".
+  ['Fire zone, downtown San Jose', () => new CalFireZones(store).zone({ ...sanJose, state: 'CA' })],
+  ['Fire zone, Paradise (expect a hazard zone)', async () => {
+    const zone = await new CalFireZones(store).zone({ lat: 39.7596, lng: -121.6219, state: 'CA' });
+    if (zone === 'none') throw new Error('expected a hazard zone, got none');
+    return zone;
+  }],
 ];
 const apiKey = process.env.RENTCAST_API_KEY;
 if (apiKey) {

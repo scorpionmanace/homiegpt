@@ -37,3 +37,11 @@ describe('sample data', () => {
     expect(new Set(zones.map((z) => z!.risk)).size).toBe(2);
   });
 });
+
+it('has fire zones in California only', async () => {
+  const s = sampleServices();
+  const { homes } = await new SampleListings().load({ city: 'San Jose', state: 'CA' }, 'sale');
+  const zones = new Set(await Promise.all(homes.map((h) => s.fire.zone(h))));
+  expect([...zones].sort()).toEqual(['High', 'none']);
+  expect(await s.fire.zone({ lat: 30, lng: -97, state: 'TX' })).toBeNull();
+});
