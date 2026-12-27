@@ -125,7 +125,7 @@ Tried by hand in ChatGPT so far. Claude and Gemini use the same server but haven
 
 ## Add listings (optional)
 
-Set `RENTCAST_API_KEY` (see `.env.example`) to let homiegpt search listings itself. Requests stop at `RENTCAST_MONTHLY_LIMIT`. This path is tested against recorded shapes only, not yet with a live key.
+Set `RENTCAST_API_KEY` (see `.env.example`) to let homiegpt search listings itself. Requests stop at `RENTCAST_MONTHLY_LIMIT`. This path has only been tested with made-up responses, not yet with a live key.
 
 ## Tests
 

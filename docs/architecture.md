@@ -71,7 +71,7 @@ See [requirements.md](requirements.md).
 
 **Checks run cheapest first.** Listing facts, then places, then commute, then flood and fire zones. A home that misses a must-have drops out before the next stage costs anything.
 
-**One ranking, with reasons.** Homes sort by must-haves missed, then needs confirmed, then claims, then price. The rule that decided each place is shown on the card. The user can put one need first, but never above a missed must-have. The assistant is told to keep the order.
+**One ranking, with reasons.** Homes sort by must-haves missed, then needs confirmed, then claims, then price. The rule that decided each place is shown under **Details** on the card. The user can put one need first, but never above a missed must-have. The assistant is told to keep the order.
 
 **Files, not a database.** Areas and searches are cached as JSON files. That suits a single instance and a local install. Move to Postgres when there is more than one instance.
 
