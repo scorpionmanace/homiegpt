@@ -75,6 +75,8 @@ See [requirements.md](requirements.md).
 
 **Files, not a database.** Areas and searches are cached as JSON files. That suits a single instance and a local install. Move to Postgres when there is more than one instance.
 
+**Everything ships as single files.** The cards are one HTML file, written as React and built with Preact to keep them small. The server is one JavaScript file with its libraries inside, so a container starts faster after sleeping. A test fails if the cards grow past 290 KB.
+
 **UI follows the open MCP Apps standard.** There is no ChatGPT-only code path.
 
 ## 6. Bottlenecks and limitations

@@ -1,4 +1,5 @@
 import { AxeBuilder } from '@axe-core/playwright';
+import { readdirSync, statSync } from 'node:fs';
 import { expect, test, type FrameLocator, type Page } from '@playwright/test';
 
 const open = async (page: Page, search: string) => {
@@ -253,4 +254,10 @@ test('credits OpenStreetMap on real homes only', async ({ page }) => {
   await app.getByRole('button', { name: 'OpenStreetMap contributors' }).click();
   expect((await popup).url()).toBe('https://www.openstreetmap.org/copyright');
   await expect(app.getByRole('button', { name: 'Report a map error' })).toBeVisible();
+});
+
+test('ships small, single files', () => {
+  // The assistant loads the cards into every chat that shows them. If this fails, look for a new library before raising it.
+  expect(statSync('dist/ui/index.html').size).toBeLessThan(290_000);
+  expect(readdirSync('dist/server')).toEqual(['cli.js']);
 });

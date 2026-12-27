@@ -21,7 +21,7 @@
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "build": "vite build && vite build --mode demo && tsc -p tsconfig.build.json",
+    "build": "vite build && vite build --mode demo && vite build --mode server",
     "smoke": "tsx scripts/smoke.ts",
     "start": "node dist/server/cli.js --http",
     "dev": "tsx src/server/cli.ts --http",
@@ -29,18 +29,14 @@
     "demo": "HOMIEGPT_SAMPLE=1 node dist/server/cli.js --http",
     "prepare": "husky || true"
   },
-  "dependencies": {
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^9.39.5",
     "@hono/node-server": "^2.2.0",
     "@modelcontextprotocol/client": "^2.6.0",
     "@modelcontextprotocol/core": "^2.6.0",
     "@modelcontextprotocol/ext-apps": "^2.2.0",
     "@modelcontextprotocol/server": "^2.6.0",
-    "hono": "^5.0.6",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@axe-core/playwright": "^4.14.1",
-    "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
@@ -51,8 +47,10 @@
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.1",
+    "hono": "^5.0.6",
     "husky": "^9.1.7",
     "lint-staged": "^17.7.1",
+    "preact": "^11.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tsx": "^4.23.16",
@@ -60,7 +58,8 @@
     "typescript-eslint": "^8.77.0",
     "vite": "^8.4.6",
     "vite-plugin-singlefile": "^2.3.4",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
   },
   "lint-staged": {
     "*.{ts,tsx,js}": "eslint --fix --max-warnings 0"
