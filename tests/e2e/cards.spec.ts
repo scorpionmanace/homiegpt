@@ -85,7 +85,7 @@ test('checks homes found elsewhere, and keeps claims apart from facts', async ({
   const cards = app.locator('.card');
   await expect(cards).toHaveCount(2);
   await expect(cards.first()).toContainText('303 Sample St');
-  await expect(cards.first().getByRole('img', { name: 'Listing says' })).toBeAttached();
+  await expect(cards.first().getByRole('img', { name: 'Claimed, not confirmed' })).toBeAttached();
   await expect(cards.first()).toContainText('Listing says');
   await details(app, 'Details: 303 Sample St');
   await expect(cards.first()).toContainText('The listing says: “oversized windows in every room”');
@@ -145,9 +145,11 @@ test('ranks the cards, and re-ranks them by the need that matters most', async (
   const app = await open(page, 'Buy in San Jose');
   const minutes = async () => (await app.locator('.card').allTextContents()).map((t) => Number(/(\d+) min(?!utes)/.exec(t)![1]));
   await expect(app.locator('.rank b')).toHaveText(['#1', '#2', '#3', '#4', '#5']);
+  await expect(app.getByText('Best fit')).toHaveCount(1);
   await app.locator('.cards').evaluate((el) => el.scrollTo({ left: 400, behavior: 'instant' }));
   await app.getByRole('button', { name: '35 minutes to Palo Alto' }).click();
   expect(await app.locator('.cards').evaluate((el) => el.scrollLeft)).toBe(0);
+  await expect(app.getByText('Best fit')).toHaveCount(0);
   const byCommute = await minutes();
   expect(byCommute).toEqual([...byCommute].sort((a, b) => a - b));
   await expect(app.locator('.rank b')).toHaveText(['#1', '#2', '#3', '#4', '#5']);
@@ -165,6 +167,6 @@ test('ranks the cards, and re-ranks them by the need that matters most', async (
 
 test('asks the assistant for questions about a home', async ({ page }) => {
   const app = await open(page, 'Check homes I found');
-  await app.getByRole('button', { name: 'Ask the agent about 303 Sample St' }).click();
+  await app.getByRole('button', { name: 'Ask the chat about 303 Sample St' }).click();
   await expect(context(page)).toHaveText('Sent to the chat: What should I ask the agent about 303 Sample St?');
 });
