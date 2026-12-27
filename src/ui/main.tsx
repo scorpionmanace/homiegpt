@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { homeFacts } from '../core/text.js';
 import type { Check, CheckStatus, EvaluatedHome, Home } from '../core/types.js';
 import './styles.css';
-import { readView, type ViewData } from './types.js';
+import { allHomes, readView, type ViewData } from './types.js';
 
 const MAX_COMPARE = 4;
 const STATUS_WORDS: Record<CheckStatus, string> = { met: 'Met', missed: 'Missed', claimed: 'Listing says', unknown: 'Unknown' };
@@ -50,6 +50,23 @@ const mapLink = (h: Home) => `https://www.google.com/maps/search/?api=1&query=${
 const priceOf = (h: Home) => homeFacts(h).split(' · ')[0]!;
 const factsOf = (h: Home) => homeFacts(h).split(' · ').slice(1).join(' · ');
 
+function Links({ home, sample, app }: { home: Home; sample: boolean; app: App }) {
+  // Sample homes don't exist, so there is nothing to link to.
+  if (sample || !app.getHostCapabilities()?.openLinks) return null;
+  const link = (text: string, url: string) => (
+    <button className="link" aria-label={`${text}: ${street(home)}`} onClick={() => void app.openLink({ url })}>
+      {text}
+    </button>
+  );
+  return (
+    <span className="links">
+      {home.url && link('Listing', home.url)}
+      {link('Street View', streetView(home))}
+      {link('Map', mapLink(home))}
+    </span>
+  );
+}
+
 function Card({ entry, sample, picked, canPick, onPick, app }: { entry: EvaluatedHome; sample: boolean; picked: boolean; canPick: boolean; onPick: () => void; app: App }) {
   const { home, checks } = entry;
   return (
@@ -78,21 +95,7 @@ function Card({ entry, sample, picked, canPick, onPick, app }: { entry: Evaluate
           <input type="checkbox" checked={picked} disabled={!canPick} onChange={onPick} />
           Compare
         </label>
-        {!sample && app.getHostCapabilities()?.openLinks && (
-          <span className="links">
-            {home.url && (
-              <button className="link" onClick={() => void app.openLink({ url: home.url! })}>
-                Listing
-              </button>
-            )}
-            <button className="link" onClick={() => void app.openLink({ url: streetView(home) })}>
-              Street View
-            </button>
-            <button className="link" onClick={() => void app.openLink({ url: mapLink(home) })}>
-              Map
-            </button>
-          </span>
-        )}
+        <Links home={home} sample={sample} app={app} />
       </footer>
     </li>
   );
@@ -143,13 +146,13 @@ function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare
   );
 }
 
-function Comparison({ data, onBack }: { data: ViewData; onBack: (() => void) | null }) {
+function Comparison({ data, app, onBack }: { data: ViewData; app: App; onBack: (() => void) | null }) {
   const rows = data.homes[0]?.checks ?? [];
   return (
     <>
       {onBack && (
         <button className="link back" onClick={onBack}>
-          Back to homes
+          See all homes
         </button>
       )}
       <div className="table" tabIndex={0} role="region" aria-label="Comparison">
@@ -165,6 +168,7 @@ function Comparison({ data, onBack }: { data: ViewData; onBack: (() => void) | n
                   <span className="street">{street(home)}</span>
                   <span className="quiet">{factsOf(home)}</span>
                   <Fit checks={checks} />
+                  <Links home={home} sample={data.sample} app={app} />
                 </th>
               ))}
             </tr>
@@ -203,8 +207,9 @@ function Root() {
     onAppCreated: (created) => {
       created.ontoolresult = (result) => {
         const view = result.isError ? null : readView(result.structuredContent);
-        setComparison(null);
-        setData(view);
+        const all = view?.view === 'comparison' ? allHomes(result._meta) : null;
+        setComparison(view && all ? view : null);
+        setData(view && all ? { ...view, view: 'results', homes: all } : view);
         setProblem(view ? null : "These homes couldn't be shown. The answer is in the chat.");
       };
     },
@@ -241,7 +246,7 @@ function Root() {
         </p>
       ))}
       <div hidden={shown.view === 'comparison'}>{data.view === 'results' && <Results key={data.search_id} data={data} app={app} onCompare={compare} />}</div>
-      {shown.view === 'comparison' && <Comparison data={shown} onBack={comparison ? () => setComparison(null) : null} />}
+      {shown.view === 'comparison' && <Comparison data={shown} app={app} onBack={comparison ? () => setComparison(null) : null} />}
     </main>
   );
 }

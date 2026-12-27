@@ -18,7 +18,8 @@ Use importance "must" only for limits the user stated firmly, such as a budget. 
 When a need can't be checked, use kind "unverifiable"; never drop it silently. If the listing speaks to it, copy the phrase into listing_quotes.
 Sites often disagree or lag behind. Open the listing page and take its price, beds and baths from there, not from a search snippet; if sources differ, say so.
 A listing's claim is not a fact. Say "the listing says", never that it is confirmed. Report "unknown" as unknown, and never invent facts about a home.
-Let the cards show the details. In your reply, name the best fit, the main trade-off, and what still needs checking.
+Show homes once per request. After check_homes or show_homes, stop calling tools and reply; compare only when the user asks.
+Where cards are displayed, let them show the details and don't repeat the homes as a list, table or map. In your reply, name the best fit, the main trade-off, and what still needs checking.
 Never search or rank by who lives in an area. Offer objective needs instead.`;
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
@@ -26,8 +27,8 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 /** Turns expected problems into advice the assistant can act on, and hides everything else. */
 async function reply(work: Promise<Reply>): Promise<CallToolResult> {
   try {
-    const { text, data } = await work;
-    return { content: [{ type: 'text', text }], structuredContent: data };
+    const { text, data, meta } = await work;
+    return { content: [{ type: 'text', text }], structuredContent: data, ...(meta && { _meta: meta }) };
   } catch (error) {
     if (!(error instanceof UserFacingError)) console.error(error);
     const text = error instanceof UserFacingError ? error.message : 'Something went wrong on the server. Try again.';
@@ -70,7 +71,7 @@ export function createServer(service: HomeService, uiHtml: string, hasListings =
     'compare_homes',
     {
       title: 'Compare homes',
-      description: "Display two to four homes from one search or check side by side against the user's needs.",
+      description: "Display two to four homes from one search or check side by side against the user's needs. Only when the user asks to compare: the cards from check_homes and show_homes already have a Compare button.",
       inputSchema: compareInput,
       annotations: readOnly,
       _meta: ui,

@@ -38,6 +38,9 @@ prompts['Check homes I found'] = {
   criteria: prompts['Buy in San Jose']!.criteria,
 };
 
+/** An assistant that compares before the user has seen the cards. */
+prompts['Compare at once'] = prompts['Check homes I found']!;
+
 const client = new Client({ name: 'homiegpt-preview', version: '1.0.0' });
 let bridge: AppBridge | null = null;
 
@@ -48,8 +51,12 @@ async function run(name: string) {
   $('text').textContent = search.content.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
   const id = (search.structuredContent as { search_id?: string } | undefined)?.search_id;
   if (!id) return void ($('status').textContent = 'The search failed.');
-  const args = { search_id: id };
-  const result = checking ? search : await client.callTool({ name: 'show_homes', arguments: args });
+  const args: Record<string, unknown> = { search_id: id };
+  const comparing = name === 'Compare at once';
+  if (comparing) args.home_ids = (search.structuredContent as { homes: { home: { id: string } }[] }).homes.map((e) => e.home.id);
+  const result = comparing
+    ? await client.callTool({ name: 'compare_homes', arguments: args })
+    : checking ? search : await client.callTool({ name: 'show_homes', arguments: args });
 
   const { contents } = await client.readResource({ uri: 'ui://homiegpt/homes.html' });
   const html = (contents[0] as { text: string }).text;

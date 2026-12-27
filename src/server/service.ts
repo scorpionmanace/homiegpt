@@ -72,8 +72,12 @@ interface SavedSearch extends Pick<RankedResult, 'ranked' | 'notes'> {
 export interface Reply {
   text: string;
   data: Record<string, unknown>;
+  /** For the cards only. Assistants don't read it, so it costs them nothing. */
+  meta?: Record<string, unknown>;
 }
 
+const ON_SCREEN =
+  "If your app displays cards, the user can already see these homes with prices, evidence and links: don't list them again, draw a map or call another display tool. Reply in a few sentences with the best fit and why, the main trade-off, and one question. If your app shows text only, include the homes and their links in your reply.";
 const SAMPLE_WARNING = 'SAMPLE DATA: these homes are invented for demonstration and are not real listings. Tell the user this.';
 
 export class HomeService {
@@ -161,12 +165,15 @@ export class HomeService {
       text: join(
         saved.sample && SAMPLE_WARNING,
         `Comparing ${homes.length} homes`,
+        ON_SCREEN,
         homes.map((e, i) => `${i + 1}. ${e.home.address}: ${homeFacts(e.home)}. ${score(e.checks)}`).join('\n'),
         labels
           .map((label, row) => [label, ...homes.map((e, i) => `- Home ${i + 1}: ${e.checks[row]!.status}, ${e.checks[row]!.evidence}`)].join('\n'))
           .join('\n'),
       ),
       data: { view: 'comparison', search_id: saved.id, title: saved.title, sample: saved.sample, total_matches: saved.total_matches, homes, notes: [] },
+      // Lets the user go back to all the homes when the comparison is the first thing shown.
+      meta: { all_homes: saved.ranked.length <= 10 ? saved.ranked : [...new Set([...homes, ...saved.ranked.slice(0, 5)])] },
     };
   }
 
@@ -206,7 +213,8 @@ export class HomeService {
     notes.push('Availability is not confirmed. Check the listing before relying on it.');
     await this.save({ id, title, sample, total_matches: ranked.length, ranked, notes });
     return {
-      text: join(sample && SAMPLE_WARNING, `${title}, best fit first. search_id: ${id}`, ...notes, stray.length > 0 && `Not used, because no criterion has these labels: ${stray.map((q) => q.label).join(', ')}.`, ...ranked.map((e, i) => homeText(e, i + 1))),
+      text: join(sample && SAMPLE_WARNING, `${title}, best fit first. search_id: ${id}`,
+        ON_SCREEN, ...notes, stray.length > 0 && `Not used, because no criterion has these labels: ${stray.map((q) => q.label).join(', ')}.`, ...ranked.map((e, i) => homeText(e, i + 1))),
       data: { view: 'results', search_id: id, title, sample, total_matches: ranked.length, homes: ranked, notes, availability_confirmed: false },
     };
   }

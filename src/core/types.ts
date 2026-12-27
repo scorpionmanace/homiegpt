@@ -53,7 +53,7 @@ export const criterionSchema = z
       .describe(
         "How to check it. Use 'unverifiable' for anything the other kinds can't check, such as natural light or noise. Never drop a need.",
       ),
-    importance: z.enum(['must', 'nice']).describe("'must' excludes homes that miss it; 'nice' only affects ranking"),
+    importance: z.enum(['must', 'nice']).describe("'must' only for a firm limit the user stated, such as a budget or number of bedrooms. 'nice' for softer words: near, close to, lots of, ideally"),
     field: z.enum(LISTING_FIELDS).optional().describe('For listing_field'),
     min: z.number().optional().describe('For listing_field: lowest acceptable value, inclusive'),
     max: z.number().optional().describe('For listing_field: highest acceptable value, inclusive'),

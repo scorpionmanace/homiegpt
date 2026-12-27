@@ -52,6 +52,12 @@ describe('search', () => {
     expect(await s.show({ search_id, home_ids: [id] })).toMatchObject({ data: { total_matches: 300 } });
     await expect(s.search({ ...sj, criteria: [], offset: 191 })).rejects.toThrow();
   });
+  it('always includes the compared homes in the full set, without sending hundreds', async () => {
+    const s = make(Array.from({ length: 40 }, (_, i) => home({ id: `h${i}`, price: i + 1 })));
+    const search_id = (await s.search({ ...sj, criteria: [] })).data.search_id as string;
+    const all = (await s.compare({ search_id, home_ids: ['h0', 'h30'] })).meta!.all_homes as { home: Home }[];
+    expect(all.map((e) => e.home.id).sort()).toEqual(['h0', 'h1', 'h2', 'h3', 'h30', 'h4']);
+  });
   it('gives different searches different ids', async () => {
     const s = make([home()]);
     const a = await s.search({ ...sj, criteria: [maxPrice(5e6)] });
@@ -114,7 +120,10 @@ describe('check homes found elsewhere', () => {
     const r = await s.check({ homes: [{ address, url, price: 1 }, { address: '2 Oak St, X, CA', price: 2 }], criteria: [light] });
     const search_id = r.data.search_id as string;
     const home_ids = (r.data.homes as { home: Home }[]).map((e) => e.home.id);
-    expect((await s.compare({ search_id, home_ids })).data).toMatchObject({ view: 'comparison' });
+    const compared = await s.compare({ search_id, home_ids });
+    expect(compared.data).toMatchObject({ view: 'comparison' });
+    expect(compared.meta!.all_homes).toHaveLength(2);
+    expect(r.text).toContain('shows text only, include the homes');
     expect((await s.details({ search_id, home_id: home_ids[0]! })).text).toContain(`Listing: ${url}`);
   });
   it('checks the homes it can find and names the ones it cannot', async () => {
