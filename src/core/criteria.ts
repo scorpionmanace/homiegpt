@@ -1,5 +1,5 @@
-import { boxAround, nearest } from './geo.js';
-import type { Check, Criterion, EvaluatedHome, FireZone, FloodZone, Home, ListingField, NumericField, Services } from './types.js';
+import { boxAround, groupNearby, nearest } from './geo.js';
+import type { Check, Criterion, EvaluatedHome, FireZone, FloodZone, Home, ListingField, NumericField, Place, Services } from './types.js';
 
 type Verdict = Pick<Check, 'status' | 'evidence' | 'source' | 'question' | 'value' | 'short'>;
 
@@ -96,8 +96,17 @@ const all = (homes: Home[], verdict: Verdict): Verdict[] => homes.map(() => verd
 async function checkNearPlace(homes: Home[], c: Criterion, services: Services): Promise<Verdict[]> {
   const { source } = services.places;
   const name = CATEGORY_NAMES[c.category!];
-  const places = await services.places.find(c.category!, boxAround(homes, c.max_miles!));
+  // One failed area must not blank out the others.
+  const around = new Map<Home, Place[] | Unsourced>();
+  await Promise.all(
+    groupNearby(homes).map(async (group) => {
+      const found = await services.places.find(c.category!, boxAround(group, c.max_miles!)).catch((error: unknown) => unavailable(source, error));
+      for (const home of group) around.set(home, found);
+    }),
+  );
   return homes.map((home) => {
+    const places = around.get(home)!;
+    if (!Array.isArray(places)) return { ...places, source };
     const hit = nearest(home, places);
     if (!hit) return { status: 'missed', evidence: `No ${name} mapped within ${c.max_miles} miles`, short: 'None near', source };
     return {
@@ -179,9 +188,7 @@ async function verdictsFor(homes: Home[], c: Criterion, services: Services): Pro
       return all(homes, { status: 'unknown', evidence: `Not in the data. Ask: ${question}`, short: "Can't check", source: 'none', question });
     }
     case 'near_place':
-      return checkNearPlace(homes, c, services).catch((error: unknown) =>
-        all(homes, { ...unavailable(services.places.source, error), source: services.places.source }),
-      );
+      return checkNearPlace(homes, c, services);
     case 'commute':
       return checkCommute(homes, c, services).catch((error: unknown) =>
         all(homes, { ...unavailable(services.routing.source, error), source: services.routing.source }),

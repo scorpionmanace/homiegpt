@@ -19,6 +19,7 @@ One pull request per piece of functionality, each with its own tests.
 | 13 | README with screenshots and diagrams | — |
 | 14 | Work well on a free host | F5 |
 | 15 | Rate limits | N5 |
+| 16 | Nearby places from servers that accept apps, with a backup | N4 |
 
 ## Next
 

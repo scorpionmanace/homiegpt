@@ -161,3 +161,24 @@ it('logs which data source failed, without the address', async () => {
   expect(log.mock.calls).toEqual([['Data source failed: Test places: fetch failed (ECONNRESET)']]);
   log.mockRestore();
 });
+
+it('looks around each city, not at everything between them', async () => {
+  const boxes: { south: number; north: number; west: number; east: number }[] = [];
+  const places = { source: 'p', find: async (_: string, box: (typeof boxes)[number]) => { boxes.push(box); return [{ lat: box.south + 0.02, lng: box.west + 0.02, name: 'Shop' }]; } };
+  const c: Criterion = { label: 'Groceries', kind: 'near_place', category: 'supermarket', max_miles: 5, importance: 'nice' };
+  const homes = [home({ id: 'sj1', lat: 37.33, lng: -121.89 }), home({ id: 'austin', lat: 30.27, lng: -97.74 }), home({ id: 'sj2', lat: 37.35, lng: -121.9 })];
+  const out = await evaluate(homes, [c], services({ places }));
+  expect(boxes).toHaveLength(2);
+  for (const b of boxes) expect(Math.max(b.north - b.south, b.east - b.west)).toBeLessThan(1);
+  expect(out.map((e) => e.home.id)).toEqual(['sj1', 'austin', 'sj2']);
+  expect(out.every((e) => e.checks[0]!.status !== 'unknown')).toBe(true);
+});
+
+it('keeps the answers for one city when the lookup for another fails', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const places = { source: 'p', find: async (_: string, box: { south: number; west: number }) => { if (box.west > -100) throw new Error('busy'); return [{ lat: 37.33, lng: -121.89, name: 'Shop' }]; } };
+  const c: Criterion = { label: 'Groceries', kind: 'near_place', category: 'supermarket', max_miles: 5, importance: 'nice' };
+  const out = await evaluate([home({ id: 'austin', lat: 30.27, lng: -97.74 }), home({ id: 'sj', lat: 37.33, lng: -121.89 })], [c], services({ places }));
+  expect(out.map((e) => [e.home.id, e.checks[0]!.status])).toEqual([['austin', 'unknown'], ['sj', 'met']]);
+  log.mockRestore();
+});

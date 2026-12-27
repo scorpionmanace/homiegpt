@@ -86,6 +86,7 @@ See [requirements.md](requirements.md).
 | 50 free listing requests a month | 24-hour cache and a hard stop |
 | Only the first 500 homes of a large city are loaded | Say so in the result; ZIP searches are more complete |
 | Public map services are shared and rate limited | Cache, batch, limit flood lookups, degrade to unknown |
+| Overpass servers go down or refuse some hosts | Two servers whose policies allow apps, tried in turn, at most four queries at once |
 | Anyone can call a public server | Per-caller and overall rate limits, and a hard monthly stop on listing requests; add sign-in before wide release |
 | Commute times ignore traffic | Labelled as an estimate without traffic |
 | Fire zone maps cover California only, and leave out federal land | Unknown elsewhere, never "no hazard" |

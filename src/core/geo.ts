@@ -28,6 +28,20 @@ export function boxAround(points: Point[], miles: number): BoundingBox {
   };
 }
 
+/** Puts points in groups no wider than `degrees`, so homes in two cities don't mean searching everything between them. */
+export function groupNearby<T extends Point>(points: T[], degrees = 0.5): T[][] {
+  const groups: T[][] = [];
+  for (const point of points) {
+    const near = groups.find((group) => {
+      const { south, north, west, east } = boxAround([...group, point], 0);
+      return north - south <= degrees && east - west <= degrees;
+    });
+    if (near) near.push(point);
+    else groups.push([point]);
+  }
+  return groups;
+}
+
 export function nearest<T extends Point>(from: Point, places: T[]): { place: T; miles: number } | null {
   let best: { place: T; miles: number } | null = null;
   for (const place of places) {
