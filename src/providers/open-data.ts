@@ -105,6 +105,8 @@ const OVERPASS_SERVERS: { url: string; covers: (box: BoundingBox) => boolean }[]
   { url: 'https://ovp.dresel.systems/api-na/interpreter', covers: (box) => box.south > 24 },
   { url: 'https://overpass.private.coffee/api/interpreter', covers: () => true },
 ];
+/** A server that failed goes to the back of the line for this long, so a hanging one isn't waited for every time. */
+const OVERPASS_REST_MS = 5 * 60_000;
 /** The strictest of the servers allows four queries at once. */
 const OVERPASS_LANES = 4;
 
@@ -112,6 +114,7 @@ export class OverpassPlaces implements PlacesService {
   readonly source = 'OpenStreetMap';
   private readonly lanes: Promise<unknown>[] = Array.from({ length: OVERPASS_LANES }, () => Promise.resolve());
   private next = 0;
+  private readonly restingUntil = new Map<string, number>();
   constructor(
     private readonly store: FileStore,
     private readonly doFetch: Fetch = fetch,
@@ -120,13 +123,17 @@ export class OverpassPlaces implements PlacesService {
   /** Tries each server in turn. Fails only when all of them do, and says what each one answered. */
   private async query(query: string, box: BoundingBox): Promise<OverpassResponse> {
     const problems: string[] = [];
-    for (const { url } of OVERPASS_SERVERS.filter((s) => s.covers(box))) {
+    const resting = ({ url }: { url: string }) => Number((this.restingUntil.get(url) ?? 0) > Date.now());
+    const servers = OVERPASS_SERVERS.filter((s) => s.covers(box)).sort((a, b) => resting(a) - resting(b));
+    for (const { url } of servers) {
       try {
         const data = await getJson<OverpassResponse>(this.doFetch, url, { method: 'POST', body: new URLSearchParams({ data: query }) }, 12_000);
         // Overpass reports a timeout with status 200, an empty list and a remark.
         if (data.remark) throw new Error(data.remark);
+        if (!Array.isArray(data.elements)) throw new Error('answered without a list');
         return data;
       } catch (error) {
+        this.restingUntil.set(url, Date.now() + OVERPASS_REST_MS);
         const { message, cause } = error as Error & { cause?: { code?: string } };
         problems.push(`${new URL(url).host}: ${message}${cause?.code ? ` (${cause.code})` : ''}`);
       }

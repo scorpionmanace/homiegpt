@@ -80,6 +80,18 @@ describe('OverpassPlaces', () => {
     expect(await new OverpassPlaces(store, f).find('gym', box)).toHaveLength(1);
     expect(hosts).toEqual(['ovp.dresel.systems', 'overpass.private.coffee']);
   });
+  it('asks the next server when one answers without a list', async () => {
+    const { f, hosts } = answer((host) => (host.startsWith('ovp') ? json({ error: 'busy' }) : json({ elements: [] })));
+    expect(await new OverpassPlaces(store, f).find('gym', { ...box, south: 35 })).toEqual([]);
+    expect(hosts).toHaveLength(2);
+  });
+  it('tries a server that just failed last, so a hanging one is not waited for each time', async () => {
+    const { f, hosts } = answer((host) => (host.startsWith('ovp') ? json({}, 504) : json({ elements: [] })));
+    const p = new OverpassPlaces(store, f);
+    await p.find('gym', { ...box, south: 34 });
+    await p.find('cafe', { ...box, south: 34 });
+    expect(hosts).toEqual(['ovp.dresel.systems', 'overpass.private.coffee', 'overpass.private.coffee']);
+  });
   it('says what every server answered when all fail', async () => {
     const { f } = answer((host) => { if (host.startsWith('ovp')) throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }); return json({}, 502); });
     await expect(new OverpassPlaces(store, f).find('gym', { ...box, south: 36 })).rejects.toThrow('ovp.dresel.systems: fetch failed (ECONNREFUSED); overpass.private.coffee: overpass.private.coffee returned 502');
