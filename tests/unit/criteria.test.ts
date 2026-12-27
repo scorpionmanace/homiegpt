@@ -152,3 +152,12 @@ describe('fire zone', () => {
     expect(await only({}, c, services({ fire }))).toMatchObject({ status: 'unknown', source: 'f', evidence: expect.stringContaining("Couldn't") });
   });
 });
+
+it('logs which data source failed, without the address', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const down = async () => { throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } }); };
+  const c: Criterion = { label: 'Groceries', kind: 'near_place', category: 'supermarket', max_miles: 1, importance: 'nice' };
+  expect((await only({}, c, services({ places: { source: 'Test places', find: down } }))).status).toBe('unknown');
+  expect(log.mock.calls).toEqual([['Data source failed: Test places: fetch failed (ECONNRESET)']]);
+  log.mockRestore();
+});
