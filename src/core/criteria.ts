@@ -64,7 +64,8 @@ export function shortField(field: NumericField, value: number): string {
       return `${value} day${value === 1 ? '' : 's'}`;
     case 'lot_square_feet':
       return `${number.format(value)} sq ft`;
-    default:
+    case 'price':
+    case 'square_feet':
       return formatField(field, value);
   }
 }

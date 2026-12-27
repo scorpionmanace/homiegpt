@@ -18,6 +18,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "build": "vite build && vite build --mode demo && tsc -p tsconfig.build.json",
@@ -25,7 +26,8 @@
     "start": "node dist/server/cli.js --http",
     "dev": "tsx src/server/cli.ts --http",
     "test:e2e": "npm run build && playwright test",
-    "demo": "HOMIEGPT_SAMPLE=1 node dist/server/cli.js --http"
+    "demo": "HOMIEGPT_SAMPLE=1 node dist/server/cli.js --http",
+    "prepare": "husky || true"
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",
@@ -38,18 +40,29 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
     "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^9.39.5",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.1",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tsx": "^4.23.16",
-    "typescript": "^7.1.2",
+    "typescript": "~6.0",
+    "typescript-eslint": "^8.77.0",
     "vite": "^8.4.6",
     "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^5.1.2"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js}": "eslint --fix --max-warnings 0"
   }
 }

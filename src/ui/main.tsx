@@ -211,7 +211,7 @@ function Results({ data, app, onCompare }: { data: ViewData; app: App; onCompare
         </div>
       )}
       {/* A new order starts from its first card, so remount instead of keeping the scroll position. */}
-      <ul key={need ?? 'all'} className="cards" tabIndex={0} aria-label={need === null ? 'Homes, by overall fit' : `Homes, ranked by ${labels[need]}`}>
+      <ul key={need ?? 'all'} className="cards" aria-label={need === null ? 'Homes, by overall fit' : `Homes, ranked by ${labels[need]}`}>
         {homes.map((e) => (
           <Card key={e.home.id} entry={e} best={need === null && homes.length > 1 && e.rank === 1 && isAFit(e)} sample={data.sample} app={app} picked={picked.includes(e.home.id)} canPick={picked.includes(e.home.id) || picked.length < MAX_COMPARE} onPick={() => toggle(e.home.id)} onAsk={app.getHostCapabilities()?.message ? () => void ask(e) : null} />
         ))}

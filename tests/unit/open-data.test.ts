@@ -110,7 +110,7 @@ describe('OverpassPlaces', () => {
     expect(most).toBe(4);
   });
   it('fails loudly on an error status', async () => {
-    await expect(new OverpassPlaces(store, (async () => json({}, 504)) as typeof fetch).find('park', box)).rejects.toThrow('504');
+    await expect(new OverpassPlaces(store, (async () => json({}, 504))).find('park', box)).rejects.toThrow('504');
   });
 });
 

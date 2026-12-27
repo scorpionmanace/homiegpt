@@ -98,7 +98,7 @@ async function run(name: string) {
   });
   next.oninitialized = () => {
     void next.sendToolInput({ arguments: args });
-    void next.sendToolResult(result as Parameters<AppBridge['sendToolResult']>[0]);
+    void next.sendToolResult(result);
     $('status').textContent = `Showing: ${name}`;
   };
   await next.connect(new PostMessageTransport(iframe.contentWindow!, iframe.contentWindow!));

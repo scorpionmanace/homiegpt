@@ -73,8 +73,8 @@ button { font: inherit; cursor: pointer; }
 .primary { min-height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--ink); color: var(--page); font-weight: 600; }
 .primary:disabled { opacity: 0.4; cursor: default; }
 :focus-visible { outline: 2px solid var(--met); outline-offset: 2px; }
-/* Hosts may focus these on load, so keep the ring quiet. */
-.cards:focus-visible, .table:focus-visible { outline: 1px solid var(--quiet); outline-offset: 0; }
+/* Hosts may focus this on load, so keep the ring quiet. */
+.table:focus-visible { outline: 1px solid var(--quiet); outline-offset: 0; }
 
 .table { position: relative; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
 table { width: 100%; border-collapse: collapse; }
