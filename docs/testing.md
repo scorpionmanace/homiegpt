@@ -11,6 +11,13 @@ The CI workflow is in `ci/github-actions.yml`. To turn it on, run `mkdir -p .git
 
 No automated test can prove that ChatGPT, Claude or Gemini picks the right tool. Run the prompts in [use-cases.md](use-cases.md) by hand in each one before a release, and record the results here.
 
+Without a listing key, so the assistant finds the homes. Run on Dec 26 and 27, 2026.
+
 | Prompt | ChatGPT | Claude | Gemini |
 | --- | --- | --- | --- |
-| U1–U9 | Not run yet | Not run yet | Not run yet |
+| Buy in San Jose: budget, commute, groceries, light (U10) | Works: real homes, cards, claims kept apart | Not run | Not run |
+| Compare homes (U6) | Works | Not run | Not run |
+| Rent in Austin near a park, then **Questions** on a card | Works | Not run | Not run |
+| Safe neighborhood with good schools | Works: nothing confirmed, and it says so | Not run | Not run |
+| Quiet rental with a big kitchen in Oakland | Skipped the check at first; fixed in PR 12 | Not run | Not run |
+| U1–U5 with `search_homes` | Needs a listing key | Not run | Not run |
